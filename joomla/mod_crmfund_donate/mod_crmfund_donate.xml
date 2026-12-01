@@ -2,14 +2,15 @@
 <extension type="module" client="site" method="upgrade">
     <name>MOD_CRMFUND_DONATE</name>
     <author>Aspen Olmsted</author>
-    <creationDate>2026-11-27</creationDate>
+    <creationDate>2026-11-28</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.2.0</version>
-    <description>Accepts online donations designated to a specific SuiteCRM CRMFund record.</description>
+    <version>1.3.0</version>
+    <description>Accepts online credit card and PayPal donations designated to a specific SuiteCRM fr_Funds record.</description>
     <namespace path="src">Alliance\Module\CrmfundDonate</namespace>
 
     <files>
+        <filename>mod_crmfund_donate.xml</filename>
         <folder module="mod_crmfund_donate">services</folder>
         <folder>src</folder>
         <folder>tmpl</folder>
@@ -41,7 +42,7 @@
                     name="fund_id"
                     type="text"
                     label="Target Fund ID"
-                    description="UUID of the specific Fund record in SuiteCRM."
+                    description="UUID of the specific fr_Funds record in SuiteCRM."
                     required="true"
                 />
                 <field
@@ -65,11 +66,66 @@
                     label="Preset Amounts (comma-separated)"
                     default="25,50,100,250,500"
                 />
+            </fieldset>
+
+            <fieldset name="payments" label="Payment Gateway Settings">
                 <field
-                    name="payment_redirect_url"
-                    type="url"
-                    label="Optional Payment Checkout URL"
-                    description="Optional external checkout link to redirect after recording the donation."
+                    name="payment_gateway"
+                    type="list"
+                    label="Payment Processor"
+                    default="none"
+                >
+                    <option value="none">None (Offline Pledge Only)</option>
+                    <option value="stripe">Stripe (PaymentIntents)</option>
+                    <option value="paypal_express">PayPal Express Checkout</option>
+                </field>
+                <field
+                    name="gateway_test_mode"
+                    type="radio"
+                    label="Sandbox / Test Mode"
+                    default="1"
+                    class="btn-group btn-group-yesno"
+                >
+                    <option value="1">Yes (Test)</option>
+                    <option value="0">No (Live)</option>
+                </field>
+                <field
+                    name="currency"
+                    type="text"
+                    label="Currency Code"
+                    default="USD"
+                />
+                <field
+                    name="stripe_publishable_key"
+                    type="text"
+                    label="Stripe Publishable Key (pk_...)"
+                    showon="payment_gateway:stripe"
+                />
+                <field
+                    name="stripe_secret_key"
+                    type="text"
+                    maxlength="255"
+                    class="input-xxlarge"
+                    label="Stripe Secret Key (sk_...)"
+                    showon="payment_gateway:stripe"
+                />
+                <field
+                    name="paypal_username"
+                    type="text"
+                    label="PayPal API Username"
+                    showon="payment_gateway:paypal_express"
+                />
+                <field
+                    name="paypal_password"
+                    type="password"
+                    label="PayPal API Password"
+                    showon="payment_gateway:paypal_express"
+                />
+                <field
+                    name="paypal_signature"
+                    type="password"
+                    label="PayPal API Signature"
+                    showon="payment_gateway:paypal_express"
                 />
             </fieldset>
         </fields>

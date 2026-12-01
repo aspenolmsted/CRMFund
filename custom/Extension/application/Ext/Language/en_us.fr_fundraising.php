@@ -62,6 +62,7 @@ $app_list_strings['fr_payment_method_list'] = [
     'ACH' => 'ACH / Bank Transfer',
     'Check' => 'Check',
     'Cash' => 'Cash',
+    'In-Kind' => 'In-Kind / Ticket Donation',
     'DAF' => 'Donor-Advised Fund (DAF)',
     'Stock' => 'Stock / Securities',
     'Wire' => 'Wire Transfer',

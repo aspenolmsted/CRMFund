@@ -17,9 +17,8 @@ foreach ($presetsRaw as $p) {
 
 $fundName = !empty($fundInfo['name']) ? $fundInfo['name'] : 'Designated Fund';
 $fundDesc = !empty($fundInfo['description']) ? $fundInfo['description'] : '';
-$goalAmount = (float) ($fundInfo['goal_amount'] ?? 0);
-$totalRaised = (float) ($fundInfo['total_raised'] ?? 0);
-$pct = ($goalAmount > 0) ? min(100, round(($totalRaised / $goalAmount) * 100)) : 0;
+$gateway  = (string) $params->get('payment_gateway', 'none');
+$stripePk = trim((string) $params->get('stripe_publishable_key', ''));
 ?>
 <div class="mod-crmfund-donate" style="max-width: 560px; margin: 0 auto; padding: 22px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);">
     <h3 style="margin-top: 0; margin-bottom: 6px; color: #0f172a;">
@@ -30,18 +29,6 @@ $pct = ($goalAmount > 0) ? min(100, round(($totalRaised / $goalAmount) * 100)) :
         <p style="color: #475569; font-size: 14px; margin-bottom: 14px;">
             <?php echo htmlspecialchars($fundDesc, ENT_QUOTES, 'UTF-8'); ?>
         </p>
-    <?php endif; ?>
-
-    <?php if ($goalAmount > 0) : ?>
-        <div style="margin-bottom: 16px;">
-            <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 4px;">
-                <span>Raised: $<?php echo number_format($totalRaised, 2); ?></span>
-                <span>Goal: $<?php echo number_format($goalAmount, 2); ?> (<?php echo $pct; ?>%)</span>
-            </div>
-            <div style="width: 100%; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden;">
-                <div style="width: <?php echo $pct; ?>%; height: 100%; background: #10b981;"></div>
-            </div>
-        </div>
     <?php endif; ?>
 
     <?php if (!empty($errorMessage)) : ?>
@@ -62,7 +49,7 @@ $pct = ($goalAmount > 0) ? min(100, round(($totalRaised / $goalAmount) * 100)) :
         </div>
     <?php endif; ?>
 
-    <form action="<?php echo htmlspecialchars(Uri::getInstance()->toString(), ENT_QUOTES, 'UTF-8'); ?>" method="post">
+    <form id="crmfund-form-<?php echo $modId; ?>" action="<?php echo htmlspecialchars(Uri::getInstance()->toString(array('scheme', 'host', 'port', 'path')), ENT_QUOTES, 'UTF-8'); ?>" method="post">
         <div style="margin-bottom: 14px;">
             <label style="display: block; font-weight: 600; margin-bottom: 6px;">Select Gift Amount *</label>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
@@ -124,11 +111,67 @@ $pct = ($goalAmount > 0) ? min(100, round(($totalRaised / $goalAmount) * 100)) :
             <input type="text" name="tribute" id="tribute_<?php echo $modId; ?>" class="form-control" style="width: 100%; padding: 8px;" />
         </div>
 
+        <?php if ($gateway === 'stripe' && $stripePk !== '') : ?>
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-weight: 600; margin-bottom: 6px;">Credit or Debit Card *</label>
+                <div id="crmfund-card-element-<?php echo $modId; ?>" style="padding: 10px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: #fff;"></div>
+                <div id="crmfund-card-errors-<?php echo $modId; ?>" style="color: #dc2626; font-size: 13px; margin-top: 6px;"></div>
+            </div>
+        <?php elseif ($gateway === 'paypal_express') : ?>
+            <p style="font-size: 13px; color: #475569; margin-bottom: 14px;">
+                You will be redirected to PayPal to complete your gift securely.
+            </p>
+        <?php endif; ?>
+
+        <input type="hidden" name="payment_method_token" id="crmfund-pm-token-<?php echo $modId; ?>" value="" />
         <input type="hidden" name="crmfund_module_id" value="<?php echo $modId; ?>" />
         <?php echo HTMLHelper::_('form.token'); ?>
 
-        <button type="submit" class="btn btn-primary" style="width: 100%; padding: 10px; font-weight: 600;">
+        <button type="submit" id="crmfund-submit-<?php echo $modId; ?>" class="btn btn-primary" style="width: 100%; padding: 10px; font-weight: 600;">
             Donate to <?php echo htmlspecialchars($fundName, ENT_QUOTES, 'UTF-8'); ?>
         </button>
     </form>
 </div>
+
+<?php if ($gateway === 'stripe' && $stripePk !== '') : ?>
+<script src="https://js.stripe.com/v3/"></script>
+<script>
+(function() {
+    var stripe = Stripe(<?php echo json_encode($stripePk); ?>);
+    var elements = stripe.elements();
+    var card = elements.create('card', { hidePostalCode: false });
+    card.mount('#crmfund-card-element-<?php echo $modId; ?>');
+
+    var form = document.getElementById('crmfund-form-<?php echo $modId; ?>');
+    var errBox = document.getElementById('crmfund-card-errors-<?php echo $modId; ?>');
+    var submitBtn = document.getElementById('crmfund-submit-<?php echo $modId; ?>');
+
+    form.addEventListener('submit', function(e) {
+        if (document.getElementById('crmfund-pm-token-<?php echo $modId; ?>').value !== '') {
+            return;
+        }
+        e.preventDefault();
+        errBox.textContent = '';
+        submitBtn.disabled = true;
+
+        var fullName = (document.getElementById('first_name_<?php echo $modId; ?>').value + ' ' +
+                        document.getElementById('last_name_<?php echo $modId; ?>').value).trim();
+        var email = document.getElementById('email_<?php echo $modId; ?>').value.trim();
+
+        stripe.createPaymentMethod({
+            type: 'card',
+            card: card,
+            billing_details: { name: fullName, email: email }
+        }).then(function(result) {
+            if (result.error) {
+                errBox.textContent = result.error.message;
+                submitBtn.disabled = false;
+            } else {
+                document.getElementById('crmfund-pm-token-<?php echo $modId; ?>').value = result.paymentMethod.id;
+                form.submit();
+            }
+        });
+    });
+})();
+</script>
+<?php endif; ?>

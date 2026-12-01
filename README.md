@@ -1,42 +1,45 @@
-# SuiteCRM Fundraising Extension
+# CRMFund — Fundraising, Donor Management & Online Giving for SuiteCRM & Joomla
 
-A lightweight, native-first fundraising and donor management extension for **SuiteCRM 8.x** (and backward-compatible with **SuiteCRM 7.x**). Rather than duplicating core CRM tables, this extension extends standard CRM modules (`Contacts`, `Accounts`, `Campaigns`, and `Opportunities`) and introduces three focused ledger and commitment modules: **Donations (`fr_Donations`)**, **Funds (`fr_Funds`)**, and **Pledges (`fr_Pledges`)**.
+**Version:** 1.1.1
+**Author:** Aspen Olmsted ([alliance.biz](https://alliance.biz))  
+**Compatibility:** SuiteCRM 7.x / 8.x (SugarCRM 6.5 – 8.x CE/PRO/ENT) & Joomla 4.x / 5.x  
 
----
+## Overview
 
-## Features
-
-* **Hybrid Native + Custom Architecture:** Maps standard CRM entities to nonprofit workflows while keeping gift transactions, restricted fund accounting, and recurring pledges isolated in dedicated tables.
-* **Restricted & Unrestricted Fund Accounting (`fr_Funds`):** Track General Ledger (GL) account numbers, fund codes, restriction status, target amounts, and live total received rollups.
-* **Recurring & Multi-Year Commitments (`fr_Pledges`):** Manage monthly, quarterly, and annual sustainers, installment amounts, remaining balances, and external payment gateway subscription IDs.
-* **Idempotent Gift Ledger (`fr_Donations`):** Enforce unique payment gateway `transaction_id` indexing to prevent duplicate records during webhook retries, plus support for tax-deductible split amounts and soft-credit donor attribution.
-* **Automated Donor & Campaign Rollups:** Logic hooks and Symfony services recalculate `lifetime_giving_c`, `largest_gift_c`, `last_gift_date_c`, donor status tiers, and campaign/fund totals in real time.
-* **Scheduled Donor Stewardship:** Automated jobs flag lapsed donors, send upcoming pledge reminders, and batch annual PDF tax receipts.
-* **Secure Webhook Ingestion:** Signature-verified Symfony webhook controller for ingesting Stripe/payment gateway events without storing raw cardholder data in SuiteCRM.
+**CRMFund** (`fr_fundraising_ext`) is a full fundraising and donor management solution combining a SuiteCRM module package with a native Joomla 4/5 site module (`mod_crmfund_donate`). SuiteCRM tracks funds, pledges, donations, and donor/campaign rollups, while Joomla provides an embeddable, fund-specific online giving form that matches or creates donors and records gifts directly in SuiteCRM.
 
 ---
 
-## Data Model Overview
+## Repository Structure
 
-### Extended Native Modules
-| Module | Fundraising Role | Key Custom Fields |
-| :--- | :--- | :--- |
-| **Contacts** | Individual Donors | `donor_status_c`, `lifetime_giving_c`, `last_gift_date_c`, `largest_gift_c`, `tax_receipt_pref_c`, `anonymous_donor_c` |
-| **Accounts** | Households, Foundations & Corporate Sponsors | `org_type_c`, `matching_gift_ratio_c`, `grant_cycle_c`, `lifetime_giving_c` |
-| **Campaigns** | Fundraising Appeals & Events | `fundraising_goal_c`, `total_pledged_c`, `total_received_c`, `appeal_code_c` |
-| **Opportunities** | Major Gifts & Grant Pipeline | `grant_deadline_c`, `installment_count_c` |
-
-### Custom Modules
-| Module | Table | Purpose |
-| :--- | :--- | :--- |
-| **`fr_Donations`** | `fr_donations` | Individual received gifts, payment methods, soft credits, and tax receipt timestamps. |
-| **`fr_Funds`** | `fr_funds` | Chart of accounts / fund designations (`fund_code`, `gl_account_number`, `is_restricted`). |
-| **`fr_Pledges`** | `fr_pledges` | Sustainer schedules and multi-year pledge commitments (`frequency`, `next_billing_date`, `balance_remaining`). |
-
-### Entity Relationships
 ```text
-Contacts (1) ──────────< (M) fr_Donations (M) >────────── (1) fr_Funds
-   │                           │   │
-   ├── (1:M) fr_Pledges ───────┘   └── (M:1) Campaigns
-   │                               │
-   └── (M:M) Accounts ─────────────┴── (M:1) Opportunities (Grants/Major Gifts)
+CRMFund/
+├── manifest.php                                # SuiteCRM Module Loader manifest (v1.0.11)
+├── README.md
+├── modules/                                    # SuiteCRM custom beans & rollup logic hooks
+│   ├── fr_Donations/
+│   │   ├── fr_Donations.php
+│   │   └── DonorRollupHook.php                 # Recalculates donor, account, campaign, fund & pledge totals
+│   ├── fr_Funds/
+│   │   └── fr_Funds.php
+│   └── fr_Pledges/
+│       └── fr_Pledges.php
+├── custom/                                     # SuiteCRM custom extensions & language files
+│   └── Extension/
+│       ├── application/
+│       │   └── Ext/
+│       │       └── Language/
+│       │           └── en_us.fr_fundraising.php
+│       └── modules/
+│           └── Contacts/
+└── joomla/mod_crmfund_donate/                  # Joomla 4/5 Site Donation Module
+    ├── mod_crmfund_donate.xml
+    ├── services/
+    │   └── provider.php
+    ├── src/
+    │   ├── Dispatcher/
+    │   │   └── Dispatcher.php                  # CSRF-protected form handling & checkout redirect
+    │   └── Helper/
+    │       └── CrmFundHelper.php               # REST v4.1 donor lookup & fr_Donations writer
+    └── tmpl/
+        └── default.php                         # Preset/custom gift selector & donor form UI

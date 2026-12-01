@@ -49,4 +49,13 @@ $mod_strings = [
     'LBL_OPPORTUNITY_ID' => 'Opportunity ID',
     'LBL_OPPORTUNITY_NAME' => 'Major Gift / Grant Opportunity',
     'LBL_OPPORTUNITY' => 'Opportunity',
+    'fr_donation_status_list' => array(
+        'Pending'   => 'Pending',
+        'Completed' => 'Completed',
+        'Failed'    => 'Failed',
+        'Cancelled' => 'Cancelled',
+    ),
+
+    'LBL_DONATION_STATUS' => 'Donation Status',
+    'LBL_PAYMENT_GATEWAY' => 'Payment Gateway',
 ];

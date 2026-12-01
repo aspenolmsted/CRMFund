@@ -270,6 +270,13 @@ $dictionary['fr_Donations'] = [
             'source' => 'non-db',
             'vname' => 'LBL_OPPORTUNITY',
         ],
+        'payment_gateway' => array(
+            'name' => 'payment_gateway',
+            'vname' => 'LBL_PAYMENT_GATEWAY',
+            'type' => 'varchar',
+            'len' => 50,
+            'comment' => 'Payment processor driver (e.g., stripe, paypal_express)',
+        ),
     ],
     'indices' => [
         [

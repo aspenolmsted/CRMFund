@@ -4,7 +4,9 @@ namespace Alliance\Module\CrmfundDonate\Site\Helper;
 
 defined('_JEXEC') or die;
 
+use Alliance\Library\CrmPayments\PaymentGatewayService;
 use Joomla\CMS\Http\HttpFactory;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 
 class CrmFundHelper
@@ -132,7 +134,30 @@ class CrmFundHelper
         return (string) $createRes['id'];
     }
 
-    public function submitDonation(Registry $params, array $payload): array
+    public function updateDonationStatus(Registry $params, string $donationId, string $status, string $transactionRef = '', string $note = ''): void
+    {
+        $session = $this->login($params);
+        $fields = array(
+            array('name' => 'id', 'value' => $donationId),
+            array('name' => 'status', 'value' => $status),
+        );
+
+        if ($transactionRef !== '') {
+            $fields[] = array('name' => 'transaction_id', 'value' => $transactionRef);
+        }
+
+        if ($note !== '') {
+            $fields[] = array('name' => 'description', 'value' => $note);
+        }
+
+        $this->call($params, 'set_entry', array(
+            'session'         => $session,
+            'module_name'     => self::DONATION_MODULE,
+            'name_value_list' => $fields,
+        ));
+    }
+
+    public function submitDonation(Registry $params, array $payload, int $moduleId): array
     {
         $amount = round((float) ($payload['amount'] ?? 0), 2);
         if ($amount <= 0) {
@@ -147,6 +172,12 @@ class CrmFundHelper
             throw new \RuntimeException('Please enter your first name, last name, and a valid email address.');
         }
 
+        $gatewayDriver = (string) $params->get('payment_gateway', 'none');
+        $paymentToken  = trim((string) ($payload['payment_method_token'] ?? ''));
+        if ($gatewayDriver === 'stripe' && $paymentToken === '') {
+            throw new \RuntimeException('Please enter valid credit card details.');
+        }
+
         $fund = $this->getFundDisplayInfo($params);
         $fundId = preg_replace('/[^a-zA-Z0-9\-]/', '', (string) $params->get('fund_id', ''));
 
@@ -157,21 +188,26 @@ class CrmFundHelper
         $tributeNote = trim((string) ($payload['tribute'] ?? ''));
         $isRecurring = !empty($payload['is_recurring']);
         $recurringLabel = $isRecurring ? 'Monthly Recurring' : 'One-Time';
+        $baseDesc = 'Frequency: ' . $recurringLabel . ($tributeNote !== '' ? "\nTribute/Note: " . $tributeNote : '');
+
+        $initialStatus = ($gatewayDriver === 'none') ? 'Completed' : 'Pending';
 
         $fields = array(
             array('name' => 'name', 'value' => $giftTitle),
             array('name' => 'amount', 'value' => $amount),
             array('name' => 'donation_date', 'value' => date('Y-m-d')),
             array('name' => 'contact_id', 'value' => $contactId),
+            array('name' => 'status', 'value' => $initialStatus),
             array('name' => 'is_recurring', 'value' => $isRecurring ? 1 : 0),
             array('name' => 'tribute', 'value' => $tributeNote),
-            array('name' => 'description', 'value' => 'Frequency: ' . $recurringLabel . ($tributeNote !== '' ? "\nTribute/Note: " . $tributeNote : '')),
+            array('name' => 'description', 'value' => $baseDesc),
         );
 
         if ($fundId !== '') {
             $fields[] = array('name' => self::FUND_ID_FIELD, 'value' => $fundId);
         }
 
+        // 1. Create Pending record in fr_Donations first
         $res = $this->call($params, 'set_entry', array(
             'session'         => $session,
             'module_name'     => self::DONATION_MODULE,
@@ -182,12 +218,128 @@ class CrmFundHelper
             throw new \RuntimeException('SuiteCRM failed to record the donation in ' . self::DONATION_MODULE . '.');
         }
 
-        return array(
-            'id'        => (string) $res['id'],
-            'fund_name' => $fund['name'],
-            'amount'    => $amount,
-            'donor'     => $firstName . ' ' . $lastName,
-            'frequency' => $recurringLabel,
+        $donationId = (string) $res['id'];
+
+        if ($gatewayDriver === 'none') {
+            return array(
+                'id'           => $donationId,
+                'fund_name'    => $fund['name'],
+                'amount'       => $amount,
+                'donor'        => $firstName . ' ' . $lastName,
+                'frequency'    => $recurringLabel,
+                'redirect_url' => '',
+            );
+        }
+
+        // 2. Process payment via shared Omnipay service
+        $currentUri = Uri::getInstance();
+        $returnUrl = $currentUri->toString(array('scheme', 'host', 'port', 'path'))
+            . '?crmfund_cb=return&crmfund_mod=' . $moduleId
+            . '&donation_id=' . urlencode($donationId)
+            . '&amount=' . urlencode(number_format($amount, 2, '.', ''))
+            . '&donor=' . urlencode($firstName . ' ' . $lastName)
+            . '&freq=' . urlencode($recurringLabel);
+
+        $cancelUrl = $currentUri->toString(array('scheme', 'host', 'port', 'path'))
+            . '?crmfund_cb=cancel&crmfund_mod=' . $moduleId
+            . '&donation_id=' . urlencode($donationId);
+
+        $paymentService = new PaymentGatewayService();
+        $payResult = $paymentService->purchase($params, array(
+            'amount'               => $amount,
+            'currency'             => (string) $params->get('currency', 'USD'),
+            'description'          => $giftTitle,
+            'reference_id'         => $donationId,
+            'payment_method_token' => $paymentToken,
+            'return_url'           => $returnUrl,
+            'cancel_url'           => $cancelUrl,
+        ));
+
+        // 3. Handle gateway response
+        if ($payResult->isSuccessful) {
+            $this->updateDonationStatus(
+                $params,
+                $donationId,
+                'Completed',
+                $payResult->transactionReference,
+                $baseDesc . "\nGateway: " . $gatewayDriver . ' | Ref: ' . $payResult->transactionReference
+            );
+
+            return array(
+                'id'           => $donationId,
+                'fund_name'    => $fund['name'],
+                'amount'       => $amount,
+                'donor'        => $firstName . ' ' . $lastName,
+                'frequency'    => $recurringLabel,
+                'tx_ref'       => $payResult->transactionReference,
+                'redirect_url' => '',
+            );
+        }
+
+        if ($payResult->isRedirect && $payResult->redirectUrl !== '') {
+            return array(
+                'id'           => $donationId,
+                'fund_name'    => $fund['name'],
+                'amount'       => $amount,
+                'donor'        => $firstName . ' ' . $lastName,
+                'frequency'    => $recurringLabel,
+                'redirect_url' => $payResult->redirectUrl,
+            );
+        }
+
+        $this->updateDonationStatus(
+            $params,
+            $donationId,
+            'Failed',
+            $payResult->transactionReference,
+            $baseDesc . "\nPayment Failed: " . $payResult->message
         );
+
+        throw new \RuntimeException('Payment failed: ' . $payResult->message);
+    }
+
+    public function completeRedirectDonation(Registry $params, string $donationId, float $amount, string $donorName, string $frequency): array
+    {
+        $fund = $this->getFundDisplayInfo($params);
+        $currentUri = Uri::getInstance();
+        $returnUrl = $currentUri->toString();
+
+        $paymentService = new PaymentGatewayService();
+        $payResult = $paymentService->completePurchase($params, array(
+            'amount'       => $amount,
+            'currency'     => (string) $params->get('currency', 'USD'),
+            'reference_id' => $donationId,
+            'return_url'   => $returnUrl,
+            'cancel_url'   => $returnUrl,
+        ));
+
+        if ($payResult->isSuccessful) {
+            $this->updateDonationStatus(
+                $params,
+                $donationId,
+                'Completed',
+                $payResult->transactionReference,
+                'Completed via redirect gateway | Ref: ' . $payResult->transactionReference
+            );
+
+            return array(
+                'id'        => $donationId,
+                'fund_name' => $fund['name'],
+                'amount'    => $amount,
+                'donor'     => $donorName,
+                'frequency' => $frequency,
+                'tx_ref'    => $payResult->transactionReference,
+            );
+        }
+
+        $this->updateDonationStatus(
+            $params,
+            $donationId,
+            'Failed',
+            $payResult->transactionReference,
+            'Redirect payment failed: ' . $payResult->message
+        );
+
+        throw new \RuntimeException('Payment could not be completed: ' . $payResult->message);
     }
 }
