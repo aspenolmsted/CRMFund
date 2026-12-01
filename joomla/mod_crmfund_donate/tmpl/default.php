@@ -1,8 +1,13 @@
 <?php
+/**
+ * Copyright (C) 2026 Alliance.biz.
+ * Licensed under the GNU General Public License version 2 or later.
+ */
 
 defined('_JEXEC') or die;
 
 use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 
 $modId = (int) $module->id;
@@ -15,7 +20,7 @@ foreach ($presetsRaw as $p) {
     }
 }
 
-$fundName = !empty($fundInfo['name']) ? $fundInfo['name'] : 'Designated Fund';
+$fundName = !empty($fundInfo['name']) ? $fundInfo['name'] : Text::_('MOD_CRMFUND_DESIGNATED_FUND');
 $fundDesc = !empty($fundInfo['description']) ? $fundInfo['description'] : '';
 $gateway  = (string) $params->get('payment_gateway', 'none');
 $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
@@ -39,7 +44,7 @@ $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
 
     <?php if (!empty($confirmation)) : ?>
         <div style="padding: 16px; margin-bottom: 16px; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; border-radius: 6px;">
-            <strong>Thank you, <?php echo htmlspecialchars($confirmation['donor'], ENT_QUOTES, 'UTF-8'); ?>!</strong>
+            <strong><?php echo Text::_('MOD_CRMFUND_THANK_YOU'); ?>, <?php echo htmlspecialchars($confirmation['donor'], ENT_QUOTES, 'UTF-8'); ?>!</strong>
             <p style="margin: 6px 0 0 0; font-size: 14px;">
                 Your <?php echo htmlspecialchars($confirmation['frequency'], ENT_QUOTES, 'UTF-8'); ?> gift of
                 <strong>$<?php echo number_format((float) $confirmation['amount'], 2); ?></strong> to
@@ -51,7 +56,7 @@ $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
 
     <form id="crmfund-form-<?php echo $modId; ?>" action="<?php echo htmlspecialchars(Uri::getInstance()->toString(array('scheme', 'host', 'port', 'path')), ENT_QUOTES, 'UTF-8'); ?>" method="post">
         <div style="margin-bottom: 14px;">
-            <label style="display: block; font-weight: 600; margin-bottom: 6px;">Select Gift Amount *</label>
+            <label style="display: block; font-weight: 600; margin-bottom: 6px;"><?php echo Text::_('MOD_CRMFUND_SELECT_AMOUNT'); ?></label>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                 <?php foreach ($presets as $idx => $amt) : ?>
                     <label style="cursor: pointer; margin: 0;">
@@ -72,7 +77,7 @@ $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
                    min="1"
                    name="custom_amount"
                    id="custom_amount_<?php echo $modId; ?>"
-                   placeholder="Or enter custom amount ($)"
+                   placeholder="<?php echo Text::_('MOD_CRMFUND_CUSTOM_AMOUNT'); ?>"
                    class="form-control"
                    style="width: 100%; padding: 8px;" />
         </div>
@@ -80,46 +85,46 @@ $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
         <div style="margin-bottom: 14px;">
             <label style="cursor: pointer; font-size: 14px;">
                 <input type="checkbox" name="is_recurring" value="1" style="margin-right: 6px;" />
-                Make this a recurring monthly gift
+                <?php echo Text::_('MOD_CRMFUND_RECURRING'); ?>
             </label>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
             <div>
-                <label for="first_name_<?php echo $modId; ?>" style="font-weight: 600;">First Name *</label>
+                <label for="first_name_<?php echo $modId; ?>" style="font-weight: 600;"><?php echo Text::_('MOD_CRMFUND_FIRST_NAME'); ?></label>
                 <input type="text" name="first_name" id="first_name_<?php echo $modId; ?>" class="form-control" required style="width: 100%; padding: 8px;" />
             </div>
             <div>
-                <label for="last_name_<?php echo $modId; ?>" style="font-weight: 600;">Last Name *</label>
+                <label for="last_name_<?php echo $modId; ?>" style="font-weight: 600;"><?php echo Text::_('MOD_CRMFUND_LAST_NAME'); ?></label>
                 <input type="text" name="last_name" id="last_name_<?php echo $modId; ?>" class="form-control" required style="width: 100%; padding: 8px;" />
             </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
             <div>
-                <label for="email_<?php echo $modId; ?>" style="font-weight: 600;">Email Address *</label>
+                <label for="email_<?php echo $modId; ?>" style="font-weight: 600;"><?php echo Text::_('MOD_CRMFUND_EMAIL'); ?></label>
                 <input type="email" name="email" id="email_<?php echo $modId; ?>" class="form-control" required style="width: 100%; padding: 8px;" />
             </div>
             <div>
-                <label for="phone_<?php echo $modId; ?>" style="font-weight: 600;">Phone</label>
+                <label for="phone_<?php echo $modId; ?>" style="font-weight: 600;"><?php echo Text::_('MOD_CRMFUND_PHONE'); ?></label>
                 <input type="text" name="phone" id="phone_<?php echo $modId; ?>" class="form-control" style="width: 100%; padding: 8px;" />
             </div>
         </div>
 
         <div style="margin-bottom: 16px;">
-            <label for="tribute_<?php echo $modId; ?>" style="font-weight: 600;">In Honor / Memory Of (Optional)</label>
+            <label for="tribute_<?php echo $modId; ?>" style="font-weight: 600;"><?php echo Text::_('MOD_CRMFUND_TRIBUTE'); ?></label>
             <input type="text" name="tribute" id="tribute_<?php echo $modId; ?>" class="form-control" style="width: 100%; padding: 8px;" />
         </div>
 
         <?php if ($gateway === 'stripe' && $stripePk !== '') : ?>
             <div style="margin-bottom: 16px;">
-                <label style="display: block; font-weight: 600; margin-bottom: 6px;">Credit or Debit Card *</label>
+                <label style="display: block; font-weight: 600; margin-bottom: 6px;"><?php echo Text::_('MOD_CRMFUND_CARD'); ?></label>
                 <div id="crmfund-card-element-<?php echo $modId; ?>" style="padding: 10px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: #fff;"></div>
                 <div id="crmfund-card-errors-<?php echo $modId; ?>" style="color: #dc2626; font-size: 13px; margin-top: 6px;"></div>
             </div>
         <?php elseif ($gateway === 'paypal_express') : ?>
             <p style="font-size: 13px; color: #475569; margin-bottom: 14px;">
-                You will be redirected to PayPal to complete your gift securely.
+                <?php echo Text::_('MOD_CRMFUND_PAYPAL_REDIRECT'); ?>
             </p>
         <?php endif; ?>
 
@@ -128,7 +133,7 @@ $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
         <?php echo HTMLHelper::_('form.token'); ?>
 
         <button type="submit" id="crmfund-submit-<?php echo $modId; ?>" class="btn btn-primary" style="width: 100%; padding: 10px; font-weight: 600;">
-            Donate to <?php echo htmlspecialchars($fundName, ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo Text::_('MOD_CRMFUND_DONATE_TO'); ?> <?php echo htmlspecialchars($fundName, ENT_QUOTES, 'UTF-8'); ?>
         </button>
     </form>
 </div>

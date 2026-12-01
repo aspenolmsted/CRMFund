@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<updates>
+    <update>
+        <name>CRMFund Donation</name>
+        <description>Accepts online credit card and PayPal donations designated to a specific SuiteCRM fr_Funds record.</description>
+        <element>mod_crmfund_donate</element>
+        <type>module</type>
+        <version>1.3.1</version>
+        <client>0</client>
+        <infourl title="CRMFund Donation">https://alliance.biz/joomla/extensions/crmfund</infourl>
+        <downloads>
+            <downloadurl type="full" format="zip">https://alliance.biz/joomla/packages/mod_crmfund_donate.zip</downloadurl>
+        </downloads>
+        <tags>
+            <tag>stable</tag>
+        </tags>
+        <maintainer>Aspen Olmsted</maintainer>
+        <maintainerurl>https://alliance.biz</maintainerurl>
+        <targetplatform name="joomla" version="(4|5)\.[0-9]+"/>
+    </update>
+</updates>

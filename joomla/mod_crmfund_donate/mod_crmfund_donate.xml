@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <extension type="module" client="site" method="upgrade">
-    <name>MOD_CRMFUND_DONATE</name>
+    <name>CRMFund Donation</name>
     <author>Aspen Olmsted</author>
+    <authorEmail>aspeno@alliance.biz</authorEmail>
+    <authorUrl>https://alliance.biz</authorUrl>
     <creationDate>2026-11-28</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.3.0</version>
-    <description>Accepts online credit card and PayPal donations designated to a specific SuiteCRM fr_Funds record.</description>
+    <version>1.3.1</version>
+    <description>MOD_CRMFUND_DONATE_DESCRIPTION</description>
     <namespace path="src">Alliance\Module\CrmfundDonate</namespace>
 
     <files>
@@ -14,41 +16,42 @@
         <folder module="mod_crmfund_donate">services</folder>
         <folder>src</folder>
         <folder>tmpl</folder>
+        <folder>language</folder>
     </files>
 
     <config>
         <fields name="params">
-            <fieldset name="basic" label="SuiteCRM CRMFund Settings">
+            <fieldset name="basic" label="MOD_CRMFUND_SUITECRM_SETTINGS">
                 <field
                     name="suitecrm_url"
                     type="url"
-                    label="SuiteCRM Base URL"
+                    label="MOD_CRMFUND_SUITECRM_URL"
                     description="e.g., https://suitecrm.alliance.biz"
                     required="true"
                 />
                 <field
                     name="suitecrm_user"
                     type="text"
-                    label="SuiteCRM API Username"
+                    label="MOD_CRMFUND_SUITECRM_USER"
                     required="true"
                 />
                 <field
                     name="suitecrm_password"
                     type="password"
-                    label="SuiteCRM API Password"
+                    label="MOD_CRMFUND_SUITECRM_PASSWORD"
                     required="true"
                 />
                 <field
                     name="fund_id"
                     type="text"
-                    label="Target Fund ID"
-                    description="UUID of the specific fr_Funds record in SuiteCRM."
+                    label="MOD_CRMFUND_TARGET_FUND"
+                    description="MOD_CRMFUND_TARGET_FUND_DESC"
                     required="true"
                 />
                 <field
                     name="fund_display_name"
                     type="text"
-                    label="Fund Display Title"
+                    label="MOD_CRMFUND_DISPLAY_TITLE"
                     default="Annual Fund"
                     description="Title displayed on the Joomla donation form."
                     required="true"
@@ -56,49 +59,49 @@
                 <field
                     name="fund_description"
                     type="textarea"
-                    label="Fund Description"
+                    label="MOD_CRMFUND_DESCRIPTION"
                     rows="3"
-                    description="Optional summary shown below the fund title."
+                    description="MOD_CRMFUND_DESCRIPTION_DESC"
                 />
                 <field
                     name="preset_amounts"
                     type="text"
-                    label="Preset Amounts (comma-separated)"
+                    label="MOD_CRMFUND_PRESETS"
                     default="25,50,100,250,500"
                 />
             </fieldset>
 
-            <fieldset name="payments" label="Payment Gateway Settings">
+            <fieldset name="payments" label="MOD_CRMFUND_PAYMENT_SETTINGS">
                 <field
                     name="payment_gateway"
                     type="list"
-                    label="Payment Processor"
+                    label="MOD_CRMFUND_PAYMENT_PROCESSOR"
                     default="none"
                 >
-                    <option value="none">None (Offline Pledge Only)</option>
-                    <option value="stripe">Stripe (PaymentIntents)</option>
-                    <option value="paypal_express">PayPal Express Checkout</option>
+                    <option value="none">MOD_CRMFUND_PAYMENT_NONE</option>
+                    <option value="stripe">MOD_CRMFUND_PAYMENT_STRIPE</option>
+                    <option value="paypal_express">MOD_CRMFUND_PAYMENT_PAYPAL</option>
                 </field>
                 <field
                     name="gateway_test_mode"
                     type="radio"
-                    label="Sandbox / Test Mode"
+                    label="MOD_CRMFUND_TEST_MODE"
                     default="1"
                     class="btn-group btn-group-yesno"
                 >
-                    <option value="1">Yes (Test)</option>
-                    <option value="0">No (Live)</option>
+                    <option value="1">MOD_CRMFUND_YES_TEST</option>
+                    <option value="0">MOD_CRMFUND_NO_LIVE</option>
                 </field>
                 <field
                     name="currency"
                     type="text"
-                    label="Currency Code"
+                    label="MOD_CRMFUND_CURRENCY"
                     default="USD"
                 />
                 <field
                     name="stripe_publishable_key"
                     type="text"
-                    label="Stripe Publishable Key (pk_...)"
+                    label="MOD_CRMFUND_STRIPE_PUBLIC"
                     showon="payment_gateway:stripe"
                 />
                 <field
@@ -106,28 +109,32 @@
                     type="text"
                     maxlength="255"
                     class="input-xxlarge"
-                    label="Stripe Secret Key (sk_...)"
+                    label="MOD_CRMFUND_STRIPE_SECRET"
                     showon="payment_gateway:stripe"
                 />
                 <field
                     name="paypal_username"
                     type="text"
-                    label="PayPal API Username"
+                    label="MOD_CRMFUND_PAYPAL_USERNAME"
                     showon="payment_gateway:paypal_express"
                 />
                 <field
                     name="paypal_password"
                     type="password"
-                    label="PayPal API Password"
+                    label="MOD_CRMFUND_PAYPAL_PASSWORD"
                     showon="payment_gateway:paypal_express"
                 />
                 <field
                     name="paypal_signature"
                     type="password"
-                    label="PayPal API Signature"
+                    label="MOD_CRMFUND_PAYPAL_SIGNATURE"
                     showon="payment_gateway:paypal_express"
                 />
             </fieldset>
         </fields>
     </config>
+
+    <updateservers>
+        <server type="extension" priority="1" name="CRMFund Donation Updates">https://alliance.biz/joomla/updates/mod_crmfund_donate.xml</server>
+    </updateservers>
 </extension>
