@@ -1,4 +1,4 @@
-# CRMFund — Fundraising, Donor Management & Online Giving for SuiteCRM & Joomla
+# CRMFund — Fundraising, Donor Management & Online Giving for SuiteCRM & Joomla / WordPress
 
 **Version:** 1.1.1
 **Author:** Aspen Olmsted ([alliance.biz](https://alliance.biz))  
@@ -32,7 +32,7 @@ CRMFund/
 │       │           └── en_us.fr_fundraising.php
 │       └── modules/
 │           └── Contacts/
-└── joomla/mod_crmfund_donate/                  # Joomla 4/5 Site Donation Module
+├── joomla/mod_crmfund_donate/                  # Joomla 4/5 Site Donation Module
     ├── mod_crmfund_donate.xml
     ├── services/
     │   └── provider.php
@@ -43,3 +43,18 @@ CRMFund/
     │       └── CrmFundHelper.php               # REST v4.1 donor lookup & fr_Donations writer
     └── tmpl/
         └── default.php                         # Preset/custom gift selector & donor form UI
+└── wordpress/crmfund-donate/                   # WordPress donation plugin
+    ├── crmfund-donate.php
+    ├── includes/                               # Plugin (settings, shortcode, admin-post handlers), CrmFundClient, Params
+    └── tmpl/form.php
+```
+
+## WordPress Plugin
+
+The `wordpress/crmfund-donate` plugin is the WordPress edition of the donation module: donors are matched or created in Contacts by email and gifts are written to `fr_Donations` (Pending → Completed / Failed / Cancelled). Stripe and PayPal Express use the **CRM Payments** WordPress plugin, which must be active.
+
+1. Install and activate CRM Payments, then zip and upload `wordpress/crmfund-donate` (`tar -a -c -f crmfund-donate.zip crmfund-donate` from the `wordpress` folder).
+2. Configure the **CRMFund Donate** admin menu (SuiteCRM connection, default fund, presets, gateway keys).
+3. Add `[crmfund_donate]` to a page. Optional attributes: `fund_id`, `title`, `description`, `presets="25,50,100"`. Fund overrides are HMAC-signed in the form.
+
+See [wordpress/README.md](wordpress/README.md) for details.
