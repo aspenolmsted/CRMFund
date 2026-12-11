@@ -2,7 +2,11 @@
 // modules/fr_Donations/metadata/detailviewdefs.php
 $viewdefs['fr_Donations']['DetailView'] = [
     'templateMeta' => [
-        'form' => ['buttons' => ['EDIT', 'DUPLICATE', 'DELETE']],
+        'form' => ['buttons' => [
+            'EDIT', 'DUPLICATE', 'DELETE',
+            ['customCode' => '<input type="button" class="button" onClick="showPopup(\'pdf\');" value="{$MOD.LBL_PRINT_AS_PDF}">'],
+            ['customCode' => '<input type="button" class="button" onClick="showPopup(\'emailpdf\');" value="{$MOD.LBL_EMAIL_PDF}">'],
+        ]],
         'maxColumns' => '2',
         'widths' => [
             ['label' => '10', 'field' => '30'],

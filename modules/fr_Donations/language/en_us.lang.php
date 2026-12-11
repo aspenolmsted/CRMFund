@@ -59,3 +59,7 @@ $mod_strings = [
     'LBL_DONATION_STATUS' => 'Donation Status',
     'LBL_PAYMENT_GATEWAY' => 'Payment Gateway',
 ];
+
+$mod_strings['LBL_PRINT_AS_PDF'] = 'Print as PDF';
+$mod_strings['LBL_EMAIL_PDF'] = 'Email PDF';
+$mod_strings['LBL_NO_TEMPLATE'] = 'No active PDF templates exist for this module. Create one under PDF Templates (type: fr_Donations).';

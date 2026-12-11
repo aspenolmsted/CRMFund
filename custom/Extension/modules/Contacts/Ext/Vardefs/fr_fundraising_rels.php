@@ -25,6 +25,24 @@ $dictionary['Contact']['fields']['fr_pledges'] = [
     'vname' => 'LBL_FR_PLEDGES',
 ];
 
+$dictionary['Contact']['fields']['fr_memberships'] = [
+    'name' => 'fr_memberships',
+    'type' => 'link',
+    'relationship' => 'contacts_fr_memberships',
+    'source' => 'non-db',
+    'vname' => 'LBL_FR_MEMBERSHIPS',
+];
+
+$dictionary['Contact']['relationships']['contacts_fr_memberships'] = [
+    'lhs_module' => 'Contacts',
+    'lhs_table' => 'contacts',
+    'lhs_key' => 'id',
+    'rhs_module' => 'fr_Memberships',
+    'rhs_table' => 'fr_memberships',
+    'rhs_key' => 'contact_id',
+    'relationship_type' => 'one-to-many',
+];
+
 $dictionary['Contact']['relationships']['contacts_fr_donations'] = [
     'lhs_module' => 'Contacts',
     'lhs_table' => 'contacts',

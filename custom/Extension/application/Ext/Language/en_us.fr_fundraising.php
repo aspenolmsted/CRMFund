@@ -14,6 +14,23 @@ $app_list_strings['moduleListSingular']['fr_Funds'] = 'Fund';
 $app_list_strings['moduleListSingular']['fr_Pledges'] = 'Pledge';
 $app_list_strings['moduleListSingular']['fr_Donations'] = 'Donation';
 
+$app_list_strings['moduleList']['fr_MembershipLevels'] = 'Membership Levels';
+$app_list_strings['moduleList']['fr_Memberships'] = 'Memberships';
+$app_list_strings['moduleListSingular']['fr_MembershipLevels'] = 'Membership Level';
+$app_list_strings['moduleListSingular']['fr_Memberships'] = 'Membership';
+
+$app_list_strings['fr_membership_level_status_list'] = [
+    'Active' => 'Active',
+    'Inactive' => 'Inactive',
+];
+
+$app_list_strings['fr_membership_status_list'] = [
+    'Pending' => 'Pending',
+    'Active' => 'Active',
+    'Expired' => 'Expired',
+    'Cancelled' => 'Cancelled',
+];
+
 // fr_Funds: Status Dropdown
 $app_list_strings['fr_fund_status_list'] = [
     'Active' => 'Active',
@@ -52,6 +69,7 @@ $app_list_strings['fr_gift_type_list'] = [
     'One-Time' => 'One-Time',
     'Recurring Installment' => 'Recurring Installment',
     'Pledge Payment' => 'Pledge Payment',
+    'Membership Dues' => 'Membership Dues',
     'Matching' => 'Matching Gift',
     'In-Kind' => 'In-Kind',
 ];
@@ -93,3 +111,7 @@ $app_list_strings['fr_org_type_list'] = [
     'DAF' => 'Donor-Advised Fund',
     'Government' => 'Government / Municipal',
 ];
+// PDF Template types
+$app_list_strings['pdf_template_type_dom']['fr_Donations'] = 'Donation Acknowledgements';
+$app_list_strings['pdf_template_type_dom']['fr_Pledges'] = 'Pledge Acknowledgements';
+$app_list_strings['pdf_template_type_dom']['fr_Memberships'] = 'Membership Renewals';

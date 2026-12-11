@@ -10,6 +10,7 @@ defined('_JEXEC') or die;
 
 use Alliance\Library\CrmPayments\PaymentGatewayService;
 use Joomla\CMS\Http\HttpFactory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 
@@ -165,7 +166,7 @@ class CrmFundHelper
     {
         $amount = round((float) ($payload['amount'] ?? 0), 2);
         if ($amount <= 0) {
-            throw new \RuntimeException('Please select or enter a valid donation amount.');
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_AMOUNT'));
         }
 
         $firstName = trim((string) ($payload['first_name'] ?? ''));
@@ -173,13 +174,13 @@ class CrmFundHelper
         $email     = trim((string) ($payload['email'] ?? ''));
 
         if ($firstName === '' || $lastName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new \RuntimeException('Please enter your first name, last name, and a valid email address.');
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_DONOR'));
         }
 
         $gatewayDriver = (string) $params->get('payment_gateway', 'none');
         $paymentToken  = trim((string) ($payload['payment_method_token'] ?? ''));
         if ($gatewayDriver === 'stripe' && $paymentToken === '') {
-            throw new \RuntimeException('Please enter valid credit card details.');
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_CARD'));
         }
 
         $fund = $this->getFundDisplayInfo($params);
@@ -199,7 +200,7 @@ class CrmFundHelper
         $fields = array(
             array('name' => 'name', 'value' => $giftTitle),
             array('name' => 'amount', 'value' => $amount),
-            array('name' => 'donation_date', 'value' => date('Y-m-d')),
+            array('name' => 'date_received', 'value' => date('Y-m-d')),
             array('name' => 'contact_id', 'value' => $contactId),
             array('name' => 'status', 'value' => $initialStatus),
             array('name' => 'is_recurring', 'value' => $isRecurring ? 1 : 0),
@@ -299,7 +300,7 @@ class CrmFundHelper
             $baseDesc . "\nPayment Failed: " . $payResult->message
         );
 
-        throw new \RuntimeException('Payment failed: ' . $payResult->message);
+        throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_PAYMENT_FAILED', $payResult->message));
     }
 
     public function completeRedirectDonation(Registry $params, string $donationId, float $amount, string $donorName, string $frequency): array
@@ -344,6 +345,298 @@ class CrmFundHelper
             'Redirect payment failed: ' . $payResult->message
         );
 
-        throw new \RuntimeException('Payment could not be completed: ' . $payResult->message);
+        throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_PAYMENT_INCOMPLETE', $payResult->message));
+    }
+
+    // ---- Memberships -------------------------------------------------------
+
+    private static function cleanId(string $id): string
+    {
+        return preg_replace('/[^a-zA-Z0-9\-]/', '', $id);
+    }
+
+    private function entryList(Registry $params, string $module, string $query, array $fields): array
+    {
+        $res = $this->call($params, 'get_entry_list', array(
+            'session'                   => $this->login($params),
+            'module_name'               => $module,
+            'query'                     => $query,
+            'order_by'                  => '',
+            'offset'                    => 0,
+            'select_fields'             => $fields,
+            'link_name_to_fields_array' => array(),
+            'max_results'               => 200,
+            'deleted'                   => 0,
+            'favorites'                 => false,
+        ));
+
+        $rows = array();
+        foreach ($res['entry_list'] ?? array() as $entry) {
+            $row = array('id' => (string) ($entry['id'] ?? ''));
+            foreach ($entry['name_value_list'] ?? array() as $key => $nv) {
+                $row[(string) ($nv['name'] ?? $key)] = $nv['value'] ?? '';
+            }
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    private function getEntry(Registry $params, string $module, string $id, array $fields): array
+    {
+        $rows = $this->entryList($params, $module, strtolower($module) . ".id = '" . self::cleanId($id) . "'", $fields);
+
+        return $rows[0] ?? array();
+    }
+
+    public function findContactId(Registry $params, string $email): ?string
+    {
+        $res = $this->call($params, 'search_by_module', array(
+            'session'             => $this->login($params),
+            'search_string'       => trim($email),
+            'modules'             => array('Contacts'),
+            'offset'              => 0,
+            'max_results'         => 5,
+            'assigned_user_id'    => '',
+            'select_fields'       => array('id', 'email1'),
+            'unified_search_only' => false,
+            'favorites'           => false,
+        ));
+
+        foreach ($res['entry_list'] ?? array() as $block) {
+            foreach ($block['records'] ?? array() as $rec) {
+                $id = $rec['id']['value'] ?? '';
+                if ($id !== '' && strcasecmp((string) ($rec['email1']['value'] ?? ''), trim($email)) === 0) {
+                    return (string) $id;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<string,array> Levels keyed by id */
+    public function getLevels(Registry $params, bool $activeOnly = true): array
+    {
+        $query = $activeOnly ? "fr_membership_levels.level_status = 'Active'" : '';
+        $levels = array();
+        foreach ($this->entryList($params, 'fr_MembershipLevels', $query, array('id', 'name', 'level_code', 'dues_amount', 'duration_months', 'description', 'level_status')) as $row) {
+            $levels[$row['id']] = $row;
+        }
+        uasort($levels, static fn($a, $b) => (float) ($a['dues_amount'] ?? 0) <=> (float) ($b['dues_amount'] ?? 0));
+
+        return $levels;
+    }
+
+    public function getMemberships(Registry $params, string $contactId): array
+    {
+        $rows = $this->entryList(
+            $params,
+            'fr_Memberships',
+            "fr_memberships.contact_id = '" . self::cleanId($contactId) . "'",
+            array('id', 'name', 'level_id', 'start_date', 'expiration_date', 'membership_status')
+        );
+        usort($rows, static fn($a, $b) => strcmp((string) ($b['expiration_date'] ?? ''), (string) ($a['expiration_date'] ?? '')));
+
+        return $rows;
+    }
+
+    private function setMembershipStatus(Registry $params, string $membershipId, string $status): void
+    {
+        $this->call($params, 'set_entry', array(
+            'session'         => $this->login($params),
+            'module_name'     => 'fr_Memberships',
+            'name_value_list' => array(
+                array('name' => 'id', 'value' => $membershipId),
+                array('name' => 'membership_status', 'value' => $status),
+            ),
+        ));
+    }
+
+    /**
+     * Creates a Pending dues donation and membership for a level, then takes payment.
+     * Amount and dates are always derived server-side from the level and the contact's current memberships.
+     */
+    public function purchaseMembership(Registry $params, array $member, string $levelId, string $paymentToken, int $moduleId): array
+    {
+        $levelId = self::cleanId($levelId);
+        $levels = $this->getLevels($params);
+        if (!isset($levels[$levelId])) {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_LEVEL'));
+        }
+
+        $gatewayDriver = (string) $params->get('payment_gateway', 'none');
+        if ($gatewayDriver === 'stripe' && $paymentToken === '') {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_CARD'));
+        }
+
+        $level  = $levels[$levelId];
+        $amount = round((float) $level['dues_amount'], 2);
+        $months = max(1, (int) $level['duration_months']);
+
+        $contactId = $this->findOrCreateDonor($params, $member['first_name'], $member['last_name'], $member['email']);
+
+        $today = date('Y-m-d');
+        $start = $today;
+        foreach ($this->getMemberships($params, $contactId) as $existing) {
+            if (($existing['membership_status'] ?? '') === 'Active' && ($existing['level_id'] ?? '') === $levelId
+                && ($existing['expiration_date'] ?? '') >= $today && $existing['expiration_date'] > $start) {
+                $start = $existing['expiration_date'];
+            }
+        }
+        $expires = (new \DateTime($start))->modify('+' . $months . ' months')->format('Y-m-d');
+
+        $memberName = $member['first_name'] . ' ' . $member['last_name'];
+        $title = $level['name'] . ' Membership - ' . $memberName;
+        $fundId = self::cleanId((string) $params->get('fund_id', ''));
+
+        $donationFields = array(
+            array('name' => 'name', 'value' => $title . ' dues'),
+            array('name' => 'amount', 'value' => $amount),
+            array('name' => 'date_received', 'value' => $today),
+            array('name' => 'contact_id', 'value' => $contactId),
+            array('name' => 'status', 'value' => 'Pending'),
+            array('name' => 'gift_type', 'value' => 'Membership Dues'),
+            array('name' => 'description', 'value' => 'Membership dues: ' . $level['name'] . ' (' . $start . ' to ' . $expires . ')'),
+        );
+        if ($fundId !== '') {
+            $donationFields[] = array('name' => 'fund_id', 'value' => $fundId);
+        }
+
+        $donation = $this->call($params, 'set_entry', array(
+            'session'         => $this->login($params),
+            'module_name'     => self::DONATION_MODULE,
+            'name_value_list' => $donationFields,
+        ));
+        if (empty($donation['id'])) {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_RECORD_DUES'));
+        }
+        $donationId = (string) $donation['id'];
+
+        $membership = $this->call($params, 'set_entry', array(
+            'session'         => $this->login($params),
+            'module_name'     => 'fr_Memberships',
+            'name_value_list' => array(
+                array('name' => 'name', 'value' => $title),
+                array('name' => 'contact_id', 'value' => $contactId),
+                array('name' => 'level_id', 'value' => $levelId),
+                array('name' => 'donation_id', 'value' => $donationId),
+                array('name' => 'start_date', 'value' => $start),
+                array('name' => 'expiration_date', 'value' => $expires),
+                array('name' => 'membership_status', 'value' => 'Pending'),
+            ),
+        ));
+        if (empty($membership['id'])) {
+            $this->updateDonationStatus($params, $donationId, 'Cancelled', '', 'Membership record could not be created.');
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_RECORD_MEMBERSHIP'));
+        }
+        $membershipId = (string) $membership['id'];
+
+        $result = array(
+            'id'              => $membershipId,
+            'donation_id'     => $donationId,
+            'member'          => $memberName,
+            'level_name'      => $level['name'],
+            'amount'          => $amount,
+            'start_date'      => $start,
+            'expiration_date' => $expires,
+            'status'          => 'Pending',
+            'redirect_url'    => '',
+        );
+
+        if ($gatewayDriver === 'none') {
+            return $result;
+        }
+
+        $base = Uri::getInstance()->toString(array('scheme', 'host', 'port', 'path'))
+            . '?crmfund_mod=' . $moduleId . '&membership_id=' . urlencode($membershipId) . '&donation_id=' . urlencode($donationId);
+
+        $pay = (new PaymentGatewayService())->purchase($params, array(
+            'amount'               => $amount,
+            'currency'             => (string) $params->get('currency', 'USD'),
+            'description'          => $title,
+            'reference_id'         => $donationId,
+            'payment_method_token' => $paymentToken,
+            'return_url'           => $base . '&crmfund_cb=mreturn',
+            'cancel_url'           => $base . '&crmfund_cb=mcancel',
+        ));
+
+        if ($pay->isSuccessful) {
+            $this->updateDonationStatus($params, $donationId, 'Completed', $pay->transactionReference, 'Membership dues | Ref: ' . $pay->transactionReference);
+            $this->setMembershipStatus($params, $membershipId, 'Active');
+            $result['status'] = 'Active';
+
+            return $result;
+        }
+
+        if ($pay->isRedirect && $pay->redirectUrl !== '') {
+            $result['redirect_url'] = $pay->redirectUrl;
+
+            return $result;
+        }
+
+        $this->updateDonationStatus($params, $donationId, 'Failed', $pay->transactionReference, 'Payment Failed: ' . $pay->message);
+        $this->setMembershipStatus($params, $membershipId, 'Cancelled');
+
+        throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_PAYMENT_FAILED', $pay->message));
+    }
+
+    /** Returns the membership only if it is Pending and belongs to the given contact. */
+    private function ownedPendingMembership(Registry $params, string $membershipId, string $contactId): array
+    {
+        $membership = $this->getEntry($params, 'fr_Memberships', $membershipId, array('id', 'name', 'level_id', 'donation_id', 'contact_id', 'membership_status', 'start_date', 'expiration_date'));
+        if (!$membership || ($membership['contact_id'] ?? '') !== $contactId || ($membership['membership_status'] ?? '') !== 'Pending') {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_MEMBERSHIP_PROCESSED'));
+        }
+
+        return $membership;
+    }
+
+    public function cancelMembershipPurchase(Registry $params, string $membershipId, string $contactId): void
+    {
+        $membership = $this->ownedPendingMembership($params, self::cleanId($membershipId), $contactId);
+        $this->setMembershipStatus($params, $membership['id'], 'Cancelled');
+        if (!empty($membership['donation_id'])) {
+            $this->updateDonationStatus($params, $membership['donation_id'], 'Cancelled', '', 'Member cancelled checkout.');
+        }
+    }
+
+    public function completeMembershipRedirect(Registry $params, string $membershipId, string $contactId, string $memberName): array
+    {
+        $membership = $this->ownedPendingMembership($params, self::cleanId($membershipId), $contactId);
+        $donationId = self::cleanId((string) $membership['donation_id']);
+        $donation = $this->getEntry($params, self::DONATION_MODULE, $donationId, array('id', 'amount'));
+        $amount = (float) ($donation['amount'] ?? 0);
+        $levels = $this->getLevels($params, false);
+
+        $returnUrl = Uri::getInstance()->toString();
+        $pay = (new PaymentGatewayService())->completePurchase($params, array(
+            'amount'       => $amount,
+            'currency'     => (string) $params->get('currency', 'USD'),
+            'reference_id' => $donationId,
+            'return_url'   => $returnUrl,
+            'cancel_url'   => $returnUrl,
+        ));
+
+        if ($pay->isSuccessful) {
+            $this->updateDonationStatus($params, $donationId, 'Completed', $pay->transactionReference, 'Membership dues via redirect gateway | Ref: ' . $pay->transactionReference);
+            $this->setMembershipStatus($params, $membership['id'], 'Active');
+
+            return array(
+                'id'              => $membership['id'],
+                'donation_id'     => $donationId,
+                'member'          => $memberName,
+                'level_name'      => $levels[$membership['level_id']]['name'] ?? '',
+                'amount'          => $amount,
+                'start_date'      => $membership['start_date'],
+                'expiration_date' => $membership['expiration_date'],
+                'status'          => 'Active',
+            );
+        }
+
+        $this->updateDonationStatus($params, $donationId, 'Failed', $pay->transactionReference, 'Redirect payment failed: ' . $pay->message);
+        $this->setMembershipStatus($params, $membership['id'], 'Cancelled');
+
+        throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_PAYMENT_INCOMPLETE', $pay->message));
     }
 }

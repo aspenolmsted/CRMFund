@@ -24,6 +24,12 @@ $fundName = !empty($fundInfo['name']) ? $fundInfo['name'] : Text::_('MOD_CRMFUND
 $fundDesc = !empty($fundInfo['description']) ? $fundInfo['description'] : '';
 $gateway  = (string) $params->get('payment_gateway', 'none');
 $stripePk = trim((string) $params->get('stripe_publishable_key', ''));
+
+if ($params->get('mode', 'donate') === 'memberships') {
+    require __DIR__ . '/memberships.php';
+
+    return;
+}
 ?>
 <div class="mod-crmfund-donate" style="max-width: 560px; margin: 0 auto; padding: 22px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);">
     <h3 style="margin-top: 0; margin-bottom: 6px; color: #0f172a;">

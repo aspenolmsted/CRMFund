@@ -12,6 +12,7 @@ use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Helper\HelperFactoryAwareInterface;
 use Joomla\CMS\Helper\HelperFactoryAwareTrait;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 
 class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareInterface
@@ -32,6 +33,10 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
         $data['errorMessage'] = null;
         $data['fundInfo'] = $helper->getFundDisplayInfo($params);
 
+        if ($params->get('mode', 'donate') === 'memberships') {
+            return $this->membershipData($data, $helper, $params, $modId);
+        }
+
         // Handle PayPal Express / 3DS redirect return or cancel for this module instance
         $cbAction = $input->getCmd('crmfund_cb', '');
         if ($cbAction !== '' && $input->getInt('crmfund_mod') === $modId) {
@@ -44,7 +49,7 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
                         // Ignore cleanup error
                     }
                 }
-                $data['errorMessage'] = 'Donation payment was cancelled.';
+                $data['errorMessage'] = Text::_('MOD_CRMFUND_ERR_DONATION_CANCELLED');
                 return $data;
             }
 
@@ -64,7 +69,7 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
         // Handle initial POST submission
         if ($input->getMethod() === 'POST' && $input->getInt('crmfund_module_id') === $modId) {
             if (!Session::checkToken()) {
-                $data['errorMessage'] = 'Invalid security token. Please refresh and try again.';
+                $data['errorMessage'] = Text::_('MOD_CRMFUND_ERR_TOKEN');
                 return $data;
             }
 
@@ -95,6 +100,87 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
             } catch (\Throwable $e) {
                 $data['errorMessage'] = $e->getMessage();
             }
+        }
+
+        return $data;
+    }
+
+    private function membershipData(array $data, $helper, $params, int $modId): array
+    {
+        $app = Factory::getApplication();
+        $input = $app->input;
+        $user = $app->getIdentity();
+
+        $data['mode'] = 'memberships';
+        $data['loggedIn'] = $user && !$user->guest;
+        $data['levels'] = array();
+        $data['memberships'] = array();
+        $data['allLevels'] = array();
+        $data['renewLevel'] = preg_replace('/[^a-zA-Z0-9\-]/', '', $input->getString('crmfund_renew', ''));
+
+        if (!$data['loggedIn']) {
+            return $data;
+        }
+
+        $parts = preg_split('/\s+/', trim((string) $user->name), 2);
+        $member = array(
+            'first_name' => $parts[0] !== '' ? $parts[0] : 'Member',
+            'last_name'  => $parts[1] ?? $parts[0],
+            'email'      => (string) $user->email,
+        );
+        $data['member'] = $member;
+
+        try {
+            $contactId = $helper->findContactId($params, $member['email']);
+            $cbAction = $input->getCmd('crmfund_cb', '');
+            $membershipId = preg_replace('/[^a-zA-Z0-9\-]/', '', $input->getString('membership_id', ''));
+
+            if ($cbAction !== '' && $input->getInt('crmfund_mod') === $modId && $membershipId !== '') {
+                try {
+                    if ($contactId === null) {
+                        throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_NO_MEMBERSHIP_RECORD'));
+                    }
+                    if ($cbAction === 'mcancel') {
+                        $helper->cancelMembershipPurchase($params, $membershipId, $contactId);
+                        $data['errorMessage'] = Text::_('MOD_CRMFUND_ERR_MEMBERSHIP_CANCELLED');
+                    } elseif ($cbAction === 'mreturn') {
+                        $data['confirmation'] = $helper->completeMembershipRedirect($params, $membershipId, $contactId, $member['first_name'] . ' ' . $member['last_name']);
+                    }
+                } catch (\Throwable $e) {
+                    $data['errorMessage'] = $e->getMessage();
+                }
+            }
+
+            if ($input->getMethod() === 'POST' && $input->getInt('crmfund_module_id') === $modId && $input->post->getString('crmfund_membership', '') !== '') {
+                if (!Session::checkToken()) {
+                    $data['errorMessage'] = Text::_('MOD_CRMFUND_ERR_TOKEN');
+                } else {
+                    try {
+                        $result = $helper->purchaseMembership(
+                            $params,
+                            $member,
+                            $input->post->getString('level_id', ''),
+                            $input->post->getString('payment_method_token', ''),
+                            $modId
+                        );
+
+                        if (!empty($result['redirect_url'])) {
+                            $app->redirect($result['redirect_url']);
+                        }
+
+                        $data['confirmation'] = $result;
+                        $contactId = $contactId ?? $helper->findContactId($params, $member['email']);
+                    } catch (\Throwable $e) {
+                        $data['errorMessage'] = $e->getMessage();
+                    }
+                }
+            }
+
+            $data['allLevels'] = $helper->getLevels($params, false);
+            $data['levels'] = array_filter($data['allLevels'], static fn($l) => ($l['level_status'] ?? '') === 'Active');
+            $data['memberships'] = $contactId !== null ? $helper->getMemberships($params, $contactId) : array();
+        } catch (\Throwable $e) {
+            $data['errorMessage'] = $data['errorMessage'] ?? $e->getMessage();
         }
 
         return $data;

@@ -32,6 +32,18 @@ $installdefs = array(
     // 1. Register Custom Beans & Modules
     'beans' => array(
         array(
+            'module' => 'fr_MembershipLevels',
+            'class' => 'fr_MembershipLevels',
+            'path' => 'modules/fr_MembershipLevels/fr_MembershipLevels.php',
+            'tab' => true,
+        ),
+        array(
+            'module' => 'fr_Memberships',
+            'class' => 'fr_Memberships',
+            'path' => 'modules/fr_Memberships/fr_Memberships.php',
+            'tab' => true,
+        ),
+        array(
             'module' => 'fr_Funds',
             'class' => 'fr_Funds',
             'path' => 'modules/fr_Funds/fr_Funds.php',
@@ -54,6 +66,14 @@ $installdefs = array(
     // 2. Copy Module Directories & Custom Extensions
     'copy' => array(
         array(
+            'from' => '<basepath>/modules/fr_MembershipLevels',
+            'to' => 'modules/fr_MembershipLevels',
+        ),
+        array(
+            'from' => '<basepath>/modules/fr_Memberships',
+            'to' => 'modules/fr_Memberships',
+        ),
+        array(
             'from' => '<basepath>/modules/fr_Funds',
             'to' => 'modules/fr_Funds',
         ),
@@ -69,7 +89,30 @@ $installdefs = array(
             'from' => '<basepath>/custom/Extension/modules/Contacts',
             'to' => 'custom/Extension/modules/Contacts',
         ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Accounts',
+            'to' => 'custom/Extension/modules/Accounts',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Campaigns',
+            'to' => 'custom/Extension/modules/Campaigns',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Opportunities',
+            'to' => 'custom/Extension/modules/Opportunities',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Schedulers',
+            'to' => 'custom/Extension/modules/Schedulers',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/application/Ext/EntryPointRegistry',
+            'to' => 'custom/Extension/application/Ext/EntryPointRegistry',
+        ),
     ),
+
+    // scripts/post_install.php (post_install()) and scripts/pre_uninstall.php (pre_uninstall())
+    // are run automatically by the installer; they must not be listed here.
 
     // 3. Language Strings & Dropdown Lists
     'language' => array(
@@ -84,12 +127,57 @@ $installdefs = array(
     'logic_hooks' => array(
         array(
             'module' => 'fr_Donations',
+            'hook' => 'before_save',
+            'order' => 10,
+            'description' => 'Default donation name to donor and date received',
+            'file' => 'modules/fr_Donations/DonationDefaultsHook.php',
+            'class' => 'DonationDefaultsHook',
+            'function' => 'beforeSave',
+        ),
+        array(
+            'module' => 'fr_Memberships',
+            'hook' => 'before_save',
+            'order' => 10,
+            'description' => 'Default membership expiration date and name from the selected level',
+            'file' => 'modules/fr_Memberships/MembershipHook.php',
+            'class' => 'MembershipHook',
+            'function' => 'beforeSave',
+        ),
+        array(
+            'module' => 'fr_Donations',
             'hook' => 'after_save',
             'order' => 10,
             'description' => 'Recalculate donor, account, campaign, fund, and pledge totals for completed donations on save',
             'file' => 'modules/fr_Donations/DonorRollupHook.php',
             'class' => 'DonorRollupHook',
             'function' => 'updateRollupsOnSave',
+        ),
+        array(
+            'module' => 'fr_Donations',
+            'hook' => 'after_retrieve',
+            'order' => 10,
+            'description' => 'Expose donor contact/account to PDF templates',
+            'file' => 'modules/fr_Funds/PdfContextHook.php',
+            'class' => 'PdfContextHook',
+            'function' => 'afterRetrieve',
+        ),
+        array(
+            'module' => 'fr_Pledges',
+            'hook' => 'after_retrieve',
+            'order' => 10,
+            'description' => 'Expose donor contact/account to PDF templates',
+            'file' => 'modules/fr_Funds/PdfContextHook.php',
+            'class' => 'PdfContextHook',
+            'function' => 'afterRetrieve',
+        ),
+        array(
+            'module' => 'fr_Memberships',
+            'hook' => 'after_retrieve',
+            'order' => 10,
+            'description' => 'Expose member contact to PDF templates',
+            'file' => 'modules/fr_Funds/PdfContextHook.php',
+            'class' => 'PdfContextHook',
+            'function' => 'afterRetrieve',
         ),
         array(
             'module' => 'fr_Donations',

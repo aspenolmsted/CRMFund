@@ -10,6 +10,18 @@ $dictionary['fr_Donations'] = [
     'inline_edit' => false,
     'duplicate_merge' => false,
     'fields' => [
+        'name' => [
+            'name' => 'name',
+            'vname' => 'LBL_NAME',
+            'type' => 'name',
+            'dbType' => 'varchar',
+            'len' => 255,
+            'required' => false,
+            'importable' => 'required',
+            'audited' => true,
+            'unified_search' => true,
+            'full_text_search' => ['boost' => 3],
+        ],
         'amount' => [
             'name' => 'amount',
             'vname' => 'LBL_AMOUNT',

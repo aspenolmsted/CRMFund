@@ -6,7 +6,30 @@
 
 ## Overview
 
-**CRMFund** (`fr_fundraising_ext`) is a full fundraising and donor management solution combining a SuiteCRM module package with a native Joomla 4/5 site module (`mod_crmfund_donate`). SuiteCRM tracks funds, pledges, donations, and donor/campaign rollups, while Joomla provides an embeddable, fund-specific online giving form that matches or creates donors and records gifts directly in SuiteCRM.
+**CRMFund** (`fr_fundraising_ext`) is a full fundraising and donor management solution combining a SuiteCRM module package with a native Joomla 4/5 site module (`mod_crmfund_donate`). SuiteCRM tracks funds, pledges, donations, memberships, and donor/campaign rollups, while Joomla provides an embeddable, fund-specific online giving form that matches or creates donors and records gifts directly in SuiteCRM.
+
+## SuiteCRM Modules
+
+| Module | Purpose |
+| --- | --- |
+| `fr_Funds` | Fund designations with target and received totals |
+| `fr_Pledges` | Pledge / recurring schedules linked to donors, funds and campaigns |
+| `fr_Donations` | Individual gifts; a save hook recalculates donor, account, campaign, fund and pledge rollups |
+| `fr_MembershipLevels` | Membership tiers: code, dues amount, duration in months, status |
+| `fr_Memberships` | A contact's membership in a level, with start/expiration dates, status, auto-renew and an optional dues donation |
+
+Contacts show **Memberships**, **Donations** and **Pledges** subpanels.
+
+### Memberships
+
+- Set a contact, level and start date. If the expiration date is left blank it defaults to the start date plus the level's duration; a blank name defaults to `<Level> Membership <start date>`.
+- Statuses: Pending, Active, Expired, Cancelled. Saving an Active membership whose expiration date has passed sets it to Expired.
+- Installing the package registers an **Expire Memberships** scheduler job (daily at 2:00 AM) that expires all lapsed Active memberships. SuiteCRM cron must be running. The job is removed on uninstall.
+
+### Installation
+
+1. Upload the package through **Admin → Module Loader** and install it.
+2. Run **Admin → Repair → Quick Repair and Rebuild**.
 
 ---
 
@@ -14,16 +37,24 @@
 
 ```text
 CRMFund/
-├── manifest.php                                # SuiteCRM Module Loader manifest (v1.0.11)
+├── manifest.php                                # SuiteCRM Module Loader manifest
 ├── README.md
+├── scripts/
+│   ├── post_install.php                        # Creates the Expire Memberships scheduler
+│   └── pre_uninstall.php                       # Removes it
 ├── modules/                                    # SuiteCRM custom beans & rollup logic hooks
 │   ├── fr_Donations/
 │   │   ├── fr_Donations.php
 │   │   └── DonorRollupHook.php                 # Recalculates donor, account, campaign, fund & pledge totals
 │   ├── fr_Funds/
 │   │   └── fr_Funds.php
-│   └── fr_Pledges/
-│       └── fr_Pledges.php
+│   ├── fr_Pledges/
+│   │   └── fr_Pledges.php
+│   ├── fr_MembershipLevels/
+│   │   └── fr_MembershipLevels.php
+│   └── fr_Memberships/
+│       ├── fr_Memberships.php
+│       └── MembershipHook.php                  # Default expiry/name on save; bulk expiry for the scheduler
 ├── custom/                                     # SuiteCRM custom extensions & language files
 │   └── Extension/
 │       ├── application/
@@ -31,7 +62,9 @@ CRMFund/
 │       │       └── Language/
 │       │           └── en_us.fr_fundraising.php
 │       └── modules/
-│           └── Contacts/
+│           ├── Contacts/                       # Vardefs, subpanels, language
+│           ├── Accounts/ Campaigns/ Opportunities/   # Custom field labels
+│           └── Schedulers/                     # Expire Memberships job
 ├── joomla/mod_crmfund_donate/                  # Joomla 4/5 Site Donation Module
     ├── mod_crmfund_donate.xml
     ├── services/
@@ -49,6 +82,17 @@ CRMFund/
     └── tmpl/form.php
 ```
 
+## PDF Acknowledgements and Renewals
+
+Donations, Pledges and Memberships support **Print as PDF** and **Email PDF** buttons on the detail view, using SuiteCRM's built-in PDF Templates (AOS).
+
+- Create or edit templates under **PDF Templates**; the Type is *Donation Acknowledgements*, *Pledge Acknowledgements* or *Membership Renewals*. Starter templates are created on install.
+- Variables follow the AOS pattern, e.g. `$fr_donations_amount`, `$fr_pledges_total_commitment`, `$fr_memberships_expiration_date`, plus `$contacts_first_name` / `$accounts_name` for the donor.
+- If a module has one active template it is used directly; otherwise a chooser is shown. Email PDF opens a draft addressed to the contact with the PDF attached.
+## Joomla My Memberships
+
+Set the `mod_crmfund_donate` module's **Display Mode** to *My Memberships* (use a separate module instance from the donation form). Logged-in site users see their memberships (matched to a SuiteCRM contact by Joomla email), can renew, or join a new level; guests are asked to log in. Payment, fund and SuiteCRM settings are shared with the donation form.
+
 ## WordPress Plugin
 
 The `wordpress/crmfund-donate` plugin is the WordPress edition of the donation module: donors are matched or created in Contacts by email and gifts are written to `fr_Donations` (Pending → Completed / Failed / Cancelled). Stripe and PayPal Express use the **CRM Payments** WordPress plugin, which must be active.
@@ -56,5 +100,6 @@ The `wordpress/crmfund-donate` plugin is the WordPress edition of the donation m
 1. Install and activate CRM Payments, then zip and upload `wordpress/crmfund-donate` (`tar -a -c -f crmfund-donate.zip crmfund-donate` from the `wordpress` folder).
 2. Configure the **CRMFund Donate** admin menu (SuiteCRM connection, default fund, presets, gateway keys).
 3. Add `[crmfund_donate]` to a page. Optional attributes: `fund_id`, `title`, `description`, `presets="25,50,100"`. Fund overrides are HMAC-signed in the form.
+4. Add `[crmfund_memberships]` to a page for a **My Memberships** view: logged-in users see their memberships (matched to a SuiteCRM contact by WordPress email), can renew, or join a new level. Dues are charged through the configured gateway, recorded as a `Membership Dues` donation against the Default Target Fund, and the membership becomes Active on payment (Pending with the "None" gateway).
 
 See [wordpress/README.md](wordpress/README.md) for details.

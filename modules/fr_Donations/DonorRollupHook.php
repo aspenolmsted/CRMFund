@@ -27,7 +27,7 @@ class DonorRollupHook
                 SELECT
                     COALESCE(SUM(amount), 0) AS total_giving,
                     COALESCE(MAX(amount), 0) AS largest_gift,
-                    MAX(donation_date) AS last_gift_date,
+                    MAX(date_received) AS last_gift_date,
                     COUNT(id) AS gift_count
                 FROM fr_donations
                 WHERE contact_id = '{$contactId}'

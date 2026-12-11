@@ -1,0 +1,253 @@
+# CRMFund translation template.
+# Copy to crmfund-donate-<locale>.po (for example crmfund-donate-fr_FR.po), translate, and compile to .mo.
+msgid ""
+msgstr ""
+"Project-Id-Version: CRMFund 1.4.0\n"
+"Report-Msgid-Bugs-To: https://github.com/aspenolmsted/CRMFund\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Domain: crmfund-donate\n"
+
+msgid "SuiteCRM URL is not configured in CRMFund settings."
+msgstr ""
+
+msgid "Designated Fund"
+msgstr ""
+
+msgid "Please select or enter a valid donation amount."
+msgstr ""
+
+msgid "Please enter your first name, last name, and a valid email address."
+msgstr ""
+
+msgid "Please enter valid credit card details."
+msgstr ""
+
+msgid "Payment failed: %s"
+msgstr ""
+
+msgid "Payment could not be completed: %s"
+msgstr ""
+
+msgid "Please choose an available membership level."
+msgstr ""
+
+msgid "SuiteCRM failed to record the dues payment."
+msgstr ""
+
+msgid "SuiteCRM failed to record the membership."
+msgstr ""
+
+msgid "This membership payment has already been processed."
+msgstr ""
+
+msgid "CRMFund needs the <strong>CRM Payments</strong> plugin active to take Stripe or PayPal payments."
+msgstr ""
+
+msgid "SuiteCRM Base URL"
+msgstr ""
+
+msgid "SuiteCRM API Username"
+msgstr ""
+
+msgid "SuiteCRM API Password"
+msgstr ""
+
+msgid "Default Target Fund ID (fr_Funds UUID)"
+msgstr ""
+
+msgid "Default Fund Display Title"
+msgstr ""
+
+msgid "Default Fund Description"
+msgstr ""
+
+msgid "Preset Amounts (comma-separated)"
+msgstr ""
+
+msgid "Payment Processor"
+msgstr ""
+
+msgid "None (Offline Pledge Only)"
+msgstr ""
+
+msgid "Stripe (PaymentIntents)"
+msgstr ""
+
+msgid "PayPal Express Checkout"
+msgstr ""
+
+msgid "Sandbox / Test Mode"
+msgstr ""
+
+msgid "Yes (Test)"
+msgstr ""
+
+msgid "No (Live)"
+msgstr ""
+
+msgid "Currency Code"
+msgstr ""
+
+msgid "Stripe Publishable Key (pk_...)"
+msgstr ""
+
+msgid "Stripe Secret Key (sk_...)"
+msgstr ""
+
+msgid "PayPal API Username"
+msgstr ""
+
+msgid "PayPal API Password"
+msgstr ""
+
+msgid "PayPal API Signature"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Place <code>[crmfund_donate]</code> on any page. Optional attributes: <code>fund_id</code>, <code>title</code>, <code>description</code>, <code>presets</code>."
+msgstr ""
+
+msgid "Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member's WordPress email is matched to a SuiteCRM contact; dues are recorded against the Default Target Fund."
+msgstr ""
+
+msgid "Saved - leave blank to keep"
+msgstr ""
+
+msgid "Invalid security token. Please refresh and try again."
+msgstr ""
+
+msgid "Invalid form configuration. Please refresh and try again."
+msgstr ""
+
+msgid "Invalid or expired donation link."
+msgstr ""
+
+msgid "This donation has already been processed."
+msgstr ""
+
+msgid "Donation payment was cancelled."
+msgstr ""
+
+msgid "Please log in to join or renew a membership."
+msgstr ""
+
+msgid "Invalid or expired membership link."
+msgstr ""
+
+msgid "Membership payment was cancelled."
+msgstr ""
+
+#. translators: %s: donor name or member name
+msgid "Thank you, %s!"
+msgstr ""
+
+msgid "One-Time"
+msgstr ""
+
+msgid "Monthly Recurring"
+msgstr ""
+
+#. translators: 1: frequency (One-Time / Monthly Recurring), 2: amount, 3: fund name, 4: reference ID
+msgid "Your %1$s gift of %2$s to %3$s has been recorded (Ref: %4$s)."
+msgstr ""
+
+msgid "Select Gift Amount *"
+msgstr ""
+
+#. translators: %s: currency symbol
+msgid "Or enter custom amount (%s)"
+msgstr ""
+
+msgid "Make this a recurring monthly gift"
+msgstr ""
+
+msgid "First Name *"
+msgstr ""
+
+msgid "Last Name *"
+msgstr ""
+
+msgid "Email Address *"
+msgstr ""
+
+msgid "Phone"
+msgstr ""
+
+msgid "In Honor / Memory Of (Optional)"
+msgstr ""
+
+msgid "Credit or Debit Card *"
+msgstr ""
+
+msgid "You will be redirected to PayPal to complete your gift securely."
+msgstr ""
+
+#. translators: %s: fund name
+msgid "Donate to %s"
+msgstr ""
+
+msgid "My Memberships"
+msgstr ""
+
+msgid "Your membership is active."
+msgstr ""
+
+msgid "Your membership request has been recorded and will be activated once payment is received."
+msgstr ""
+
+#. translators: %s: login page URL
+msgid "Please <a href=\"%s\">log in</a> to view, renew or join a membership."
+msgstr ""
+
+msgid "You do not have any memberships yet."
+msgstr ""
+
+msgid "Level"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "Expires"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Pending"
+msgstr ""
+
+msgid "Expired"
+msgstr ""
+
+msgid "Cancelled"
+msgstr ""
+
+msgid "Renew"
+msgstr ""
+
+msgid "Join or Renew"
+msgstr ""
+
+msgid "No membership levels are currently available."
+msgstr ""
+
+msgid "You will be redirected to PayPal to complete your payment securely."
+msgstr ""
+
+msgid "Pay and Join"
+msgstr ""
+
+#. translators: %d: number of months
+msgid "/ %d month"
+msgid_plural "/ %d months"
+msgstr[0] ""
+msgstr[1] ""
