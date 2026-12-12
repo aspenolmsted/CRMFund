@@ -9,6 +9,17 @@ class DonationDefaultsHook
     // Defaults a blank donation name to "<donor> - <date received>".
     public function beforeSave(&$bean, $event, $arguments)
     {
+        if (isset($bean->transaction_id) && trim((string) $bean->transaction_id) === '') {
+            $db = DBManagerFactory::getInstance();
+            $id = $db->quote((string) $bean->id);
+            $exists = empty($bean->new_with_id) && $db->getOne(
+                "SELECT id FROM fr_donations WHERE id = '{$id}'",
+                true
+            );
+            // Inserts omit NULL fields; updates need an empty string to clear an existing value.
+            $bean->transaction_id = $exists ? '' : null;
+        }
+
         if (!empty($bean->name)) {
             return;
         }

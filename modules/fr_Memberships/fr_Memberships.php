@@ -22,12 +22,15 @@ class fr_Memberships extends Basic
     public $expiration_date;
     public $membership_status;
     public $auto_renew;
+    public $payment_method;
+    public $amount;
+    public $payment_currency;
+    public $payment_gateway;
+    public $transaction_id;
     public $contact_id;
     public $contact_name;
     public $level_id;
     public $level_name;
-    public $donation_id;
-    public $donation_name;
 
     public function bean_implements($interface)
     {

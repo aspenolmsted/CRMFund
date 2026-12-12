@@ -14,6 +14,6 @@ Donations are recorded in `fr_Donations` (Pending → Completed / Failed / Cance
 
 ## Memberships and translation
 
-Use `[crmfund_memberships]` on a page to let logged-in members view, renew or join a membership.
+Use `[crmfund_memberships]` on a page to let logged-in members view, renew or join a membership. Dues and gateway references are recorded on the membership, not as donations. Complete or cancel existing checkouts before upgrading; old pending checkouts cannot use the new callbacks.
 
 All strings use the `crmfund-donate` text domain. A template is in `languages/crmfund-donate.pot`; copy it to `languages/crmfund-donate-<locale>.po` and compile the `.mo` (for example with Poedit).

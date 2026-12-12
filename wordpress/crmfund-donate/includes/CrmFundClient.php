@@ -371,22 +371,32 @@ class CrmFundClient
         return $rows;
     }
 
-    private function setMembershipStatus(Params $params, string $membershipId, string $status): void
+    private function setMembershipStatus(Params $params, string $membershipId, string $status, string $transactionId = '', string $description = ''): void
     {
-        $this->call($params, 'set_entry', [
+        $fields = [
+            ['name' => 'id', 'value' => $membershipId],
+            ['name' => 'membership_status', 'value' => $status],
+        ];
+        if ($transactionId !== '') {
+            $fields[] = ['name' => 'transaction_id', 'value' => $transactionId];
+        }
+        if ($description !== '') {
+            $fields[] = ['name' => 'description', 'value' => $description];
+        }
+        $response = $this->call($params, 'set_entry', [
             'session'         => $this->login($params),
             'module_name'     => 'fr_Memberships',
-            'name_value_list' => [
-                ['name' => 'id', 'value' => $membershipId],
-                ['name' => 'membership_status', 'value' => $status],
-            ],
+            'name_value_list' => $fields,
         ]);
+        if (empty($response['id'])) {
+            throw new \RuntimeException(__('SuiteCRM failed to record the membership.', 'crmfund-donate'));
+        }
     }
 
     /**
-     * Creates a Pending dues donation and membership, then takes payment.
+     * Creates a Pending membership, then takes payment.
      * Amount and dates are always derived server-side from the level and the contact's current memberships.
-     * $urls: callable(string $membershipId, string $donationId, string $kind): string ('return'|'cancel').
+     * $urls: callable(string $membershipId, string $kind): string ('return'|'cancel').
      */
     public function purchaseMembership(Params $params, array $member, string $levelId, string $token, callable $urls): array
     {
@@ -419,30 +429,7 @@ class CrmFundClient
 
         $memberName = $member['first_name'] . ' ' . $member['last_name'];
         $title      = $level['name'] . ' Membership - ' . $memberName;
-        $fundId     = self::cleanId((string) $params->get('fund_id', ''));
-
-        $donationFields = [
-            ['name' => 'name', 'value' => $title . ' dues'],
-            ['name' => 'amount', 'value' => $amount],
-            ['name' => 'date_received', 'value' => $today],
-            ['name' => 'contact_id', 'value' => $contactId],
-            ['name' => 'status', 'value' => 'Pending'],
-            ['name' => 'gift_type', 'value' => 'Membership Dues'],
-            ['name' => 'description', 'value' => 'Membership dues: ' . $level['name'] . ' (' . $start . ' to ' . $expires . ')'],
-        ];
-        if ($fundId !== '') {
-            $donationFields[] = ['name' => 'fund_id', 'value' => $fundId];
-        }
-
-        $donation = $this->call($params, 'set_entry', [
-            'session'         => $this->login($params),
-            'module_name'     => self::DONATION_MODULE,
-            'name_value_list' => $donationFields,
-        ]);
-        if (empty($donation['id'])) {
-            throw new \RuntimeException(__('SuiteCRM failed to record the dues payment.', 'crmfund-donate'));
-        }
-        $donationId = (string) $donation['id'];
+        $currency   = (string) $params->get('currency', 'USD');
 
         $membership = $this->call($params, 'set_entry', [
             'session'         => $this->login($params),
@@ -451,21 +438,22 @@ class CrmFundClient
                 ['name' => 'name', 'value' => $title],
                 ['name' => 'contact_id', 'value' => $contactId],
                 ['name' => 'level_id', 'value' => $levelId],
-                ['name' => 'donation_id', 'value' => $donationId],
                 ['name' => 'start_date', 'value' => $start],
                 ['name' => 'expiration_date', 'value' => $expires],
                 ['name' => 'membership_status', 'value' => 'Pending'],
+                ['name' => 'payment_method', 'value' => 'Credit Card'],
+                ['name' => 'amount', 'value' => $amount],
+                ['name' => 'payment_currency', 'value' => $currency],
+                ['name' => 'payment_gateway', 'value' => $driver],
             ],
         ]);
         if (empty($membership['id'])) {
-            $this->updateStatus($params, $donationId, 'Cancelled', '', 'Membership record could not be created.');
             throw new \RuntimeException(__('SuiteCRM failed to record the membership.', 'crmfund-donate'));
         }
         $membershipId = (string) $membership['id'];
 
         $result = [
             'id'              => $membershipId,
-            'donation_id'     => $donationId,
             'member'          => $memberName,
             'level_name'      => $level['name'],
             'amount'          => $amount,
@@ -481,17 +469,16 @@ class CrmFundClient
 
         $pay = (new PaymentGatewayService())->purchase($params, [
             'amount'               => $amount,
-            'currency'             => (string) $params->get('currency', 'USD'),
+            'currency'             => $currency,
             'description'          => $title,
-            'reference_id'         => $donationId,
+            'reference_id'         => $membershipId,
             'payment_method_token' => $token,
-            'return_url'           => $urls($membershipId, $donationId, 'return'),
-            'cancel_url'           => $urls($membershipId, $donationId, 'cancel'),
+            'return_url'           => $urls($membershipId, 'return'),
+            'cancel_url'           => $urls($membershipId, 'cancel'),
         ]);
 
         if ($pay->isSuccessful) {
-            $this->updateStatus($params, $donationId, 'Completed', $pay->transactionReference, 'Membership dues | Ref: ' . $pay->transactionReference);
-            $this->setMembershipStatus($params, $membershipId, 'Active');
+            $this->setMembershipStatus($params, $membershipId, 'Active', $pay->transactionReference);
             $result['status'] = 'Active';
 
             return $result;
@@ -503,45 +490,44 @@ class CrmFundClient
             return $result;
         }
 
-        $this->updateStatus($params, $donationId, 'Failed', $pay->transactionReference, 'Payment Failed: ' . $pay->message);
-        $this->setMembershipStatus($params, $membershipId, 'Cancelled');
+        $this->setMembershipStatus($params, $membershipId, 'Cancelled', $pay->transactionReference, 'Payment failed: ' . $pay->message);
 
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
         throw new \RuntimeException(sprintf(__('Payment failed: %s', 'crmfund-donate'), $pay->message));
     }
 
-    public function cancelMembershipPurchase(Params $params, string $membershipId, string $donationId): void
+    public function cancelMembershipPurchase(Params $params, string $membershipId): void
     {
         $this->setMembershipStatus($params, self::cleanId($membershipId), 'Cancelled');
-        $this->updateStatus($params, self::cleanId($donationId), 'Cancelled', '', 'Member cancelled checkout.');
     }
 
-    public function completeMembershipRedirect(Params $params, string $membershipId, string $donationId, string $memberName): array
+    public function completeMembershipRedirect(Params $params, string $membershipId, string $memberName): array
     {
         $membershipId = self::cleanId($membershipId);
-        $donationId   = self::cleanId($donationId);
-
-        $membership = $this->getEntry($params, 'fr_Memberships', $membershipId, ['id', 'level_id', 'membership_status', 'start_date', 'expiration_date']);
+        $membership = $this->getEntry($params, 'fr_Memberships', $membershipId, ['id', 'level_id', 'membership_status', 'start_date', 'expiration_date', 'amount', 'payment_currency', 'payment_gateway']);
         if (!$membership || ($membership['membership_status'] ?? '') !== 'Pending') {
             throw new \RuntimeException(__('This membership payment has already been processed.', 'crmfund-donate'));
         }
 
-        $amount = (float) ($this->getEntry($params, self::DONATION_MODULE, $donationId, ['id', 'amount'])['amount'] ?? 0);
+        if (!isset($membership['amount']) || !is_numeric($membership['amount'])
+            || empty($membership['payment_currency']) || empty($membership['payment_gateway'])
+            || $membership['payment_gateway'] !== (string) $params->get('payment_gateway', 'none')) {
+            throw new \RuntimeException(__('Membership payment details are missing or the configured gateway has changed. Contact the site administrator.', 'crmfund-donate'));
+        }
+        $amount = (float) $membership['amount'];
         $levels = $this->getLevels($params, false);
 
         $pay = (new PaymentGatewayService())->completePurchase($params, [
             'amount'       => $amount,
-            'currency'     => (string) $params->get('currency', 'USD'),
-            'reference_id' => $donationId,
+            'currency'     => $membership['payment_currency'],
+            'reference_id' => $membershipId,
         ]);
 
         if ($pay->isSuccessful) {
-            $this->updateStatus($params, $donationId, 'Completed', $pay->transactionReference, 'Membership dues via redirect gateway | Ref: ' . $pay->transactionReference);
-            $this->setMembershipStatus($params, $membershipId, 'Active');
+            $this->setMembershipStatus($params, $membershipId, 'Active', $pay->transactionReference);
 
             return [
                 'id'              => $membershipId,
-                'donation_id'     => $donationId,
                 'member'          => $memberName,
                 'level_name'      => $levels[$membership['level_id']]['name'] ?? '',
                 'amount'          => $amount,
@@ -551,8 +537,7 @@ class CrmFundClient
             ];
         }
 
-        $this->updateStatus($params, $donationId, 'Failed', $pay->transactionReference, 'Redirect payment failed: ' . $pay->message);
-        $this->setMembershipStatus($params, $membershipId, 'Cancelled');
+        $this->setMembershipStatus($params, $membershipId, 'Cancelled', $pay->transactionReference, 'Redirect payment failed: ' . $pay->message);
 
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
         throw new \RuntimeException(sprintf(__('Payment could not be completed: %s', 'crmfund-donate'), $pay->message));

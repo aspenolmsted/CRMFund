@@ -123,7 +123,7 @@ class Plugin
             ['code' => []]
         ) . '</p>';
         echo '<p>' . wp_kses(
-            __('Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member\'s WordPress email is matched to a SuiteCRM contact; dues are recorded against the Default Target Fund.', 'crmfund-donate'),
+            __('Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member\'s WordPress email is matched to a SuiteCRM contact; dues are recorded on the membership.', 'crmfund-donate'),
             ['code' => []]
         ) . '</p>';
         echo '<form method="post" action="options.php">';
@@ -473,8 +473,8 @@ class Plugin
         $post   = static fn(string $k): string => sanitize_text_field(wp_unslash((string) ($_POST[$k] ?? '')));
         $params = self::paramsFor([]);
 
-        $urls = static function (string $membershipId, string $donationId, string $kind) use ($member, $back, $inst): string {
-            $packed = self::pack(['m' => $membershipId, 'd' => $donationId, 'n' => $member['first_name'] . ' ' . $member['last_name'], 'b' => $back, 'i' => $inst]);
+        $urls = static function (string $membershipId, string $kind) use ($member, $back, $inst): string {
+            $packed = self::pack(['m' => $membershipId, 'n' => $member['first_name'] . ' ' . $member['last_name'], 'b' => $back, 'i' => $inst]);
 
             return add_query_arg(['action' => 'crmfund_mcb', 'cb' => $kind, 'p' => rawurlencode($packed['p']), 'sig' => $packed['sig']], admin_url('admin-post.php'));
         };
@@ -508,7 +508,6 @@ class Plugin
         $back         = wp_validate_redirect((string) ($data['b'] ?? ''), home_url('/'));
         $inst         = (string) ($data['i'] ?? '');
         $membershipId = CrmFundClient::cleanId((string) ($data['m'] ?? ''));
-        $donationId   = CrmFundClient::cleanId((string) ($data['d'] ?? ''));
         $params       = self::paramsFor([]);
         $client       = new CrmFundClient();
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This gateway callback is authenticated by the signed payload above.
@@ -523,7 +522,7 @@ class Plugin
 
         if ($kind === 'cancel') {
             try {
-                $client->cancelMembershipPurchase($params, $membershipId, $donationId);
+                $client->cancelMembershipPurchase($params, $membershipId);
             } catch (\Throwable $e) {
                 // Status cleanup is best-effort.
             }
@@ -531,7 +530,7 @@ class Plugin
         }
 
         try {
-            $result = $client->completeMembershipRedirect($params, $membershipId, $donationId, (string) ($data['n'] ?? 'Member'));
+            $result = $client->completeMembershipRedirect($params, $membershipId, (string) ($data['n'] ?? 'Member'));
         } catch (\Throwable $e) {
             self::finish($back, $inst, ['error' => $e->getMessage()]);
         }

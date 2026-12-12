@@ -34,7 +34,7 @@ msgstr ""
 msgid "Please choose an available membership level."
 msgstr ""
 
-msgid "SuiteCRM failed to record the dues payment."
+msgid "Membership payment details are missing or the configured gateway has changed. Contact the site administrator."
 msgstr ""
 
 msgid "SuiteCRM failed to record the membership."
@@ -112,7 +112,7 @@ msgstr ""
 msgid "Place <code>[crmfund_donate]</code> on any page. Optional attributes: <code>fund_id</code>, <code>title</code>, <code>description</code>, <code>presets</code>."
 msgstr ""
 
-msgid "Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member's WordPress email is matched to a SuiteCRM contact; dues are recorded against the Default Target Fund."
+msgid "Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member's WordPress email is matched to a SuiteCRM contact; dues are recorded on the membership."
 msgstr ""
 
 msgid "Saved - leave blank to keep"

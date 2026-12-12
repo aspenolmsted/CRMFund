@@ -22,7 +22,7 @@ $manifest = array(
     'name' => 'SuiteCRM Fundraising Extension',
     'published_date' => '2026-11-28 11:30:00',
     'type' => 'module',
-    'version' => '1.1.1',
+    'version' => '1.1.2',
     'remove_tables' => 'prompt',
 );
 

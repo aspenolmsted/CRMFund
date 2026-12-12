@@ -78,18 +78,18 @@ class DonorRollupHook
         if (!empty($bean->fund_id) && $db->tableExists('fr_funds')) {
             $fundId = $db->quote((string) $bean->fund_id);
             $res = $db->query("
-                SELECT COALESCE(SUM(amount), 0) AS total_raised
+                SELECT COALESCE(SUM(amount), 0) AS total_received
                 FROM fr_donations
                 WHERE fund_id = '{$fundId}'
                   AND COALESCE(NULLIF(status, ''), 'Completed') = 'Completed'
                   AND deleted = 0
             ");
-            $row = $res ? $db->fetchByAssoc($res) : array('total_raised' => 0);
-            $total = (float) $row['total_raised'];
+            $row = $res ? $db->fetchByAssoc($res) : array('total_received' => 0);
+            $total = (float) $row['total_received'];
 
             $db->query("
                 UPDATE fr_funds
-                SET total_raised = {$total}
+                SET total_received = {$total}
                 WHERE id = '{$fundId}'
                   AND deleted = 0
             ");

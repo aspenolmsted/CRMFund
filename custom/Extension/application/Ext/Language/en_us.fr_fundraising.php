@@ -69,17 +69,17 @@ $app_list_strings['fr_gift_type_list'] = [
     'One-Time' => 'One-Time',
     'Recurring Installment' => 'Recurring Installment',
     'Pledge Payment' => 'Pledge Payment',
-    'Membership Dues' => 'Membership Dues',
     'Matching' => 'Matching Gift',
     'In-Kind' => 'In-Kind',
 ];
 
-// fr_Donations: Payment Method Dropdown
+// Donations and Memberships: Payment Method Dropdown
 $app_list_strings['fr_payment_method_list'] = [
     'Credit Card' => 'Credit Card',
     'ACH' => 'ACH / Bank Transfer',
     'Check' => 'Check',
     'Cash' => 'Cash',
+    'Split Tender' => 'Split Tender',
     'In-Kind' => 'In-Kind / Ticket Donation',
     'DAF' => 'Donor-Advised Fund (DAF)',
     'Stock' => 'Stock / Securities',
