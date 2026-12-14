@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report ID="CRMFundFundPerformance"
+        Caption="CRMFund Fund Performance"
+        Category="CRMFund"
+        Description="Fund targets, received totals, and goal attainment."
+        SecurityRightID="Admin"
+        ShowInMenu="True"
+        SavedBy="CRMFund"
+        SavedAt="2026-12-13 00:00:00"
+        EngineVersion="14.0">
+  <ReportMeta SortOrder="5" Icon="pie-chart" />
+  <DefaultRequestParams FundStatus="%" />
+  <Body>
+    <Division ID="divHeader" HtmlDiv="True">
+      <Label ID="lblTitle" Caption="CRMFund - Fund Performance" Class="ThemeTextLargest" />
+      <LineBreak LineCount="2" />
+    </Division>
+    <Division ID="divFilters" HtmlDiv="True" Class="logi-filter-bar">
+      <Form ID="frmFundFilters" Method="GET">
+        <InputText ID="FundStatus" Caption="Fund Status (use % for all):" DefaultValue="%" />
+        <Button ID="btnApplyFundFilters" Caption="Apply Filters" />
+      </Form>
+    </Division>
+    <LineBreak LineCount="1" />
+    <ChartCanvas ID="chartFundRevenue" ChartWidth="720" ChartHeight="340" ChartCaption="Received by Fund">
+      <DataLayer Type="SQL" ID="dlFundRevenue" ConnectionID="SuiteCRM"
+                 Source="SELECT name AS fund_name, ROUND(total_received, 2) AS total_received FROM fr_funds WHERE deleted = 0 AND fund_status LIKE :fund_status ORDER BY total_received DESC">
+        <SqlParameters>
+          <SqlParameter ID="fund_status" Value="@Request.FundStatus~" DataType="Text" />
+        </SqlParameters>
+      </DataLayer>
+      <Series Type="Bar" ChartXDataColumn="fund_name" ChartYDataColumn="total_received" Color="#2b6cb0">
+        <DataLabels Format="#,##0.00" />
+      </Series>
+      <ChartXAxis AxisCaption="Fund" />
+      <ChartYAxis AxisCaption="Received" />
+    </ChartCanvas>
+    <LineBreak LineCount="2" />
+    <DataTable ID="dtFundPerformance" AjaxPaging="True" AltRowClass="ThemeAlternatingRow" BorderColor="#CCCCCC" CellPadding="4" CellSpacing="0" Class="ThemeDataTable" Width="100" WidthScale="%">
+      <DataLayer Type="SQL" ID="dlFundPerformance" ConnectionID="SuiteCRM"
+                 Source="SELECT fund_code, name AS fund_name, fund_status, is_restricted, target_amount, total_received, CASE WHEN target_amount &gt; 0 THEN ROUND((total_received / target_amount) * 100, 2) ELSE NULL END AS goal_percent, gl_account_number FROM fr_funds WHERE deleted = 0 AND fund_status LIKE :fund_status ORDER BY total_received DESC">
+        <SqlParameters>
+          <SqlParameter ID="fund_status" Value="@Request.FundStatus~" DataType="Text" />
+        </SqlParameters>
+      </DataLayer>
+      <DataTableColumn ID="colFundCode" Header="Fund Code">
+        <Label Caption="@Data.fund_code~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colFundName" Header="Fund">
+        <Label Caption="@Data.fund_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colFundStatus" Header="Status">
+        <Label Caption="@Data.fund_status~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colRestricted" Header="Restricted">
+        <Label Caption="@Data.is_restricted~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colTarget" Header="Target" Class="ThemeAlignRight">
+        <Label Caption="@Data.target_amount~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colReceived" Header="Received" Class="ThemeAlignRight">
+        <Label Caption="@Data.total_received~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colGoalPercent" Header="Goal (%)" Class="ThemeAlignRight">
+        <Label Caption="@Data.goal_percent~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colGlAccount" Header="GL Account">
+        <Label Caption="@Data.gl_account_number~" />
+      </DataTableColumn>
+      <InteractivePaging PageRowCount="25" ShowPageNumber="Numbered" Location="Bottom" CaptionType="Text" />
+    </DataTable>
+  </Body>
+  <ideTestParams FundStatus="%" />
+</Report>

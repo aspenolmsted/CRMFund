@@ -10,6 +10,13 @@ function post_install()
 
     fr_install_pdf_templates($db);
 
+    require_once 'modules/fr_Donations/CRMFundMenuInstaller.php';
+    require_once 'modules/fr_Donations/CRMFundReportInstaller.php';
+
+    echo CRMFundMenuInstaller::install() . PHP_EOL;
+    $result = CRMFundReportInstaller::install();
+    echo $result['message'] . PHP_EOL;
+
     $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::fr_expire_memberships' AND deleted = 0");
     if ($exists) {
         return;

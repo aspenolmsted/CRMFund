@@ -52,12 +52,15 @@ CRMFund/
 ├── manifest.php                                # SuiteCRM Module Loader manifest
 ├── README.md
 ├── scripts/
-│   ├── post_install.php                        # Creates the Expire Memberships scheduler
+│   ├── post_install.php                        # Installs module filter, optional CRMBI reports, scheduler, and PDF templates
 │   └── pre_uninstall.php                       # Removes it
 ├── modules/                                    # SuiteCRM custom beans & rollup logic hooks
 │   ├── fr_Donations/
 │   │   ├── fr_Donations.php
-│   │   └── DonorRollupHook.php                 # Recalculates donor, account, campaign, fund & pledge totals
+│   │   ├── DonorRollupHook.php                 # Recalculates donor, account, campaign, fund & pledge totals
+│   │   ├── CRMFundMenuInstaller.php            # Groups CRMFund modules in a dedicated SuiteCRM menu filter
+│   │   ├── CRMFundReportInstaller.php          # Installs bundled reports when CRMBI is available
+│   │   └── crmbi_reports/                      # Donation activity, fund performance, and pledge pipeline LGX reports
 │   ├── fr_Funds/
 │   │   └── fr_Funds.php
 │   ├── fr_Pledges/
@@ -101,6 +104,10 @@ Donations, Pledges and Memberships support **Print as PDF** and **Email PDF** bu
 - Create or edit templates under **PDF Templates**; the Type is *Donation Acknowledgements*, *Pledge Acknowledgements* or *Membership Renewals*. Starter templates are created on install.
 - Variables follow the AOS pattern, e.g. `$fr_donations_amount`, `$fr_pledges_total_commitment`, `$fr_memberships_expiration_date`, plus `$contacts_first_name` / `$accounts_name` for the donor.
 - If a module has one active template it is used directly; otherwise a chooser is shown. Email PDF opens a draft addressed to the contact with the PDF attached.
+
+## SuiteCRM Navigation and CRMBI Reports
+
+The post-install hook groups Funds, Pledges, Donations, Membership Levels, and Memberships under the **CRMFund** module filter, removing those tabs from any existing filters to avoid duplicate navigation. If CRMBI is installed, the hook adds the bundled Donation Activity, Fund Performance, and Pledge Pipeline LGX reports; it leaves reports with unrelated filenames untouched.
 ## Joomla My Memberships
 
 Set the `mod_crmfund_donate` module's **Display Mode** to *My Memberships* (use a separate module instance from the donation form). Logged-in site users see their memberships (matched to a SuiteCRM contact by Joomla email), can renew, or join a new level; guests are asked to log in. Payment and SuiteCRM settings are shared with the donation form; the fund applies only to donations.

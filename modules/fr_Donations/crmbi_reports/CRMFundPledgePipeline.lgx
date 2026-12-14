@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report ID="CRMFundPledgePipeline"
+        Caption="CRMFund Pledge Pipeline"
+        Category="CRMFund"
+        Description="Pledge commitments, paid amounts, balances, and upcoming billing dates."
+        SecurityRightID="Admin"
+        ShowInMenu="True"
+        SavedBy="CRMFund"
+        SavedAt="2026-12-13 00:00:00"
+        EngineVersion="14.0">
+  <ReportMeta SortOrder="20" Icon="tasks" />
+  <DefaultRequestParams PledgeStatus="%" MinBalance="0" />
+  <Body>
+    <Division ID="divHeader" HtmlDiv="True">
+      <Label ID="lblTitle" Caption="CRMFund - Pledge Pipeline" Class="ThemeTextLargest" />
+      <LineBreak LineCount="2" />
+    </Division>
+    <Division ID="divFilters" HtmlDiv="True" Class="logi-filter-bar">
+      <Form ID="frmPledgeFilters" Method="GET">
+        <InputText ID="PledgeStatus" Caption="Pledge Status (use % for all):" DefaultValue="%" />
+        <InputText ID="MinBalance" Caption="Minimum Remaining Balance:" DefaultValue="0" />
+        <Button ID="btnApplyPledgeFilters" Caption="Apply Filters" />
+      </Form>
+    </Division>
+    <LineBreak LineCount="1" />
+    <ChartCanvas ID="chartPledgeBalance" ChartWidth="720" ChartHeight="340" ChartCaption="Outstanding Balance by Fund">
+      <DataLayer Type="SQL" ID="dlPledgeBalance" ConnectionID="SuiteCRM"
+                 Source="SELECT COALESCE(f.name, 'Unassigned Fund') AS fund_name, ROUND(SUM(p.balance_remaining), 2) AS balance_remaining FROM fr_pledges p LEFT JOIN fr_funds f ON f.id = p.fund_id AND f.deleted = 0 WHERE p.deleted = 0 AND p.status LIKE :pledge_status AND p.balance_remaining &gt;= :min_balance GROUP BY f.id, f.name ORDER BY balance_remaining DESC">
+        <SqlParameters>
+          <SqlParameter ID="pledge_status" Value="@Request.PledgeStatus~" DataType="Text" />
+          <SqlParameter ID="min_balance" Value="@Request.MinBalance~" DataType="Number" />
+        </SqlParameters>
+      </DataLayer>
+      <Series Type="Bar" ChartXDataColumn="fund_name" ChartYDataColumn="balance_remaining" Color="#805ad5">
+        <DataLabels Format="#,##0.00" />
+      </Series>
+      <ChartXAxis AxisCaption="Fund" />
+      <ChartYAxis AxisCaption="Outstanding Balance" />
+    </ChartCanvas>
+    <LineBreak LineCount="2" />
+    <DataTable ID="dtPledgePipeline" AjaxPaging="True" AltRowClass="ThemeAlternatingRow" BorderColor="#CCCCCC" CellPadding="4" CellSpacing="0" Class="ThemeDataTable" Width="100" WidthScale="%">
+      <DataLayer Type="SQL" ID="dlPledgePipeline" ConnectionID="SuiteCRM"
+                 Source="SELECT p.name AS pledge_name, CASE WHEN p.contact_id IS NOT NULL AND p.contact_id != '' THEN TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, ''))) ELSE COALESCE(a.name, '') END AS donor_name, COALESCE(f.name, '') AS fund_name, p.status, p.frequency, p.total_commitment, p.amount_paid, p.balance_remaining, p.next_billing_date FROM fr_pledges p LEFT JOIN contacts c ON c.id = p.contact_id AND c.deleted = 0 LEFT JOIN accounts a ON a.id = p.account_id AND a.deleted = 0 LEFT JOIN fr_funds f ON f.id = p.fund_id AND f.deleted = 0 WHERE p.deleted = 0 AND p.status LIKE :pledge_status AND p.balance_remaining &gt;= :min_balance ORDER BY p.next_billing_date, p.balance_remaining DESC">
+        <SqlParameters>
+          <SqlParameter ID="pledge_status" Value="@Request.PledgeStatus~" DataType="Text" />
+          <SqlParameter ID="min_balance" Value="@Request.MinBalance~" DataType="Number" />
+        </SqlParameters>
+      </DataLayer>
+      <DataTableColumn ID="colPledge" Header="Pledge">
+        <Label Caption="@Data.pledge_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colDonor" Header="Donor">
+        <Label Caption="@Data.donor_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colPledgeFund" Header="Fund">
+        <Label Caption="@Data.fund_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colPledgeStatus" Header="Status">
+        <Label Caption="@Data.status~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colFrequency" Header="Frequency">
+        <Label Caption="@Data.frequency~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colCommitment" Header="Commitment" Class="ThemeAlignRight">
+        <Label Caption="@Data.total_commitment~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colPaid" Header="Paid" Class="ThemeAlignRight">
+        <Label Caption="@Data.amount_paid~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colBalance" Header="Balance" Class="ThemeAlignRight">
+        <Label Caption="@Data.balance_remaining~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colNextBilling" Header="Next Billing">
+        <Label Caption="@Data.next_billing_date~" />
+      </DataTableColumn>
+      <InteractivePaging PageRowCount="25" ShowPageNumber="Numbered" Location="Bottom" CaptionType="Text" />
+    </DataTable>
+  </Body>
+  <ideTestParams PledgeStatus="%" MinBalance="0" />
+</Report>

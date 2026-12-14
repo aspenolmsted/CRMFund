@@ -18,6 +18,7 @@ $app_list_strings['moduleList']['fr_MembershipLevels'] = 'Membership Levels';
 $app_list_strings['moduleList']['fr_Memberships'] = 'Memberships';
 $app_list_strings['moduleListSingular']['fr_MembershipLevels'] = 'Membership Level';
 $app_list_strings['moduleListSingular']['fr_Memberships'] = 'Membership';
+$app_strings['LBL_GROUPTAB_CRMFUND'] = 'CRMFund';
 
 $app_list_strings['fr_membership_level_status_list'] = [
     'Active' => 'Active',
