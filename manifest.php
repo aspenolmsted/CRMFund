@@ -22,7 +22,7 @@ $manifest = array(
     'name' => 'SuiteCRM Fundraising Extension',
     'published_date' => '2026-11-28 11:30:00',
     'type' => 'module',
-    'version' => '1.1.2',
+    'version' => '1.1.5',
     'remove_tables' => 'prompt',
 );
 
@@ -111,8 +111,9 @@ $installdefs = array(
         ),
     ),
 
-    // scripts/post_install.php (post_install()) and scripts/pre_uninstall.php (pre_uninstall())
-    // are run automatically by the installer; they must not be listed here.
+    'post_execute' => array(
+        '<basepath>/scripts/post_install.php',
+    ),
 
     // 3. Language Strings & Dropdown Lists
     'language' => array(

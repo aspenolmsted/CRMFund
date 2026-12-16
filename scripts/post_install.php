@@ -4,35 +4,37 @@ if (!defined('sugarEntry') || !sugarEntry) {
     die('Not A Valid Entry Point');
 }
 
-function post_install()
-{
-    global $db;
+if (!function_exists('post_install')) {
+    function post_install()
+    {
+        global $db;
 
-    fr_install_pdf_templates($db);
+        require_once 'modules/fr_Donations/CRMFundMenuInstaller.php';
+        require_once 'modules/fr_Donations/CRMFundReportInstaller.php';
 
-    require_once 'modules/fr_Donations/CRMFundMenuInstaller.php';
-    require_once 'modules/fr_Donations/CRMFundReportInstaller.php';
+        echo CRMFundMenuInstaller::install() . PHP_EOL;
+        fr_install_pdf_templates($db);
+        $result = CRMFundReportInstaller::install();
+        echo $result['message'] . PHP_EOL;
 
-    echo CRMFundMenuInstaller::install() . PHP_EOL;
-    $result = CRMFundReportInstaller::install();
-    echo $result['message'] . PHP_EOL;
+        $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::fr_expire_memberships' AND deleted = 0");
+        if ($exists) {
+            return;
+        }
 
-    $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::fr_expire_memberships' AND deleted = 0");
-    if ($exists) {
-        return;
+        $scheduler = BeanFactory::newBean('Schedulers');
+        $scheduler->name = 'Expire Memberships';
+        $scheduler->job = 'function::fr_expire_memberships';
+        $scheduler->date_time_start = '2015-01-01 00:00:00';
+        $scheduler->date_time_end = null;
+        $scheduler->job_interval = '0::2::*::*::*';
+        $scheduler->status = 'Active';
+        $scheduler->catch_up = 0;
+        $scheduler->save();
     }
-
-    $scheduler = BeanFactory::newBean('Schedulers');
-    $scheduler->name = 'Expire Memberships';
-    $scheduler->job = 'function::fr_expire_memberships';
-    $scheduler->date_time_start = '2015-01-01 00:00:00';
-    $scheduler->date_time_end = null;
-    $scheduler->job_interval = '0::2::*::*::*';
-    $scheduler->status = 'Active';
-    $scheduler->catch_up = 0;
-    $scheduler->save();
 }
 
+if (!function_exists('fr_install_pdf_templates')) {
 function fr_install_pdf_templates($db)
 {
     $head = '<p><strong>Thank you for your support!</strong></p>';
@@ -71,4 +73,5 @@ function fr_install_pdf_templates($db)
         $tpl->description = $def['body'];
         $tpl->save();
     }
+}
 }

@@ -1,6 +1,6 @@
 # CRMFund — Fundraising, Donor Management & Online Giving for SuiteCRM & Joomla / WordPress
 
-**Version:** 1.1.2
+**Version:** 1.1.5
 **Author:** Aspen Olmsted ([alliance.biz](https://alliance.biz))  
 **Compatibility:** SuiteCRM 7.x / 8.x (SugarCRM 6.5 – 8.x CE/PRO/ENT) & Joomla 4.x / 5.x  
 
@@ -107,7 +107,11 @@ Donations, Pledges and Memberships support **Print as PDF** and **Email PDF** bu
 
 ## SuiteCRM Navigation and CRMBI Reports
 
-The post-install hook groups Funds, Pledges, Donations, Membership Levels, and Memberships under the **CRMFund** module filter, removing those tabs from any existing filters to avoid duplicate navigation. If CRMBI is installed, the hook adds the bundled Donation Activity, Fund Performance, and Pledge Pipeline LGX reports; it leaves reports with unrelated filenames untouched.
+The post-install hook groups Funds, Pledges, Donations, Membership Levels, and Memberships under the **CRMFund** module filter, removing those tabs from any existing filters to avoid duplicate navigation. Existing installations that previously registered the CRMFund runtime hook remain compatible after an upgrade.
+
+If an older installation cannot log in because `CRMFundMenuInstaller::ensureRuntimeMenuFilter()` is undefined, back up and replace `modules/fr_Donations/CRMFundMenuInstaller.php` on the SuiteCRM server with the file from the updated CRMFund package. Clear PHP's opcode cache or restart PHP if necessary, then log in and install the full updated package. Run **Admin → Repair → Quick Repair and Rebuild** afterwards.
+
+If CRMBI is installed, the hook adds the bundled Donation Activity, Fund Performance, and Pledge Pipeline LGX reports; it leaves reports with unrelated filenames untouched.
 ## Joomla My Memberships
 
 Set the `mod_crmfund_donate` module's **Display Mode** to *My Memberships* (use a separate module instance from the donation form). Logged-in site users see their memberships (matched to a SuiteCRM contact by Joomla email), can renew, or join a new level; guests are asked to log in. Payment and SuiteCRM settings are shared with the donation form; the fund applies only to donations.

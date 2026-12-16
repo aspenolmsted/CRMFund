@@ -17,7 +17,39 @@ class CRMFundMenuInstaller
 
     public static function install(): string
     {
-        $tabStructure = self::loadTabStructure();
+        $tabStructure = self::filterTabStructure(self::loadTabStructure());
+
+        $file = 'custom/include/tabConfig.php';
+        if (function_exists('create_custom_directory')) {
+            $file = create_custom_directory('include/tabConfig.php');
+        } else {
+            $directory = dirname($file);
+            if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+                throw new RuntimeException('Unable to create the SuiteCRM tab configuration directory.');
+            }
+        }
+
+        $contents = "<?php\n\n"
+            . "if (!class_exists('CRMFundMenuInstaller', false)) {\n"
+            . "    require_once 'modules/fr_Donations/CRMFundMenuInstaller.php';\n"
+            . "}\n"
+            . "\$crmFundCurrentTabStructure = \$GLOBALS['tabStructure'] ?? array();\n"
+            . "\$crmFundSavedTabStructure = " . var_export($tabStructure, true) . ";\n"
+            . "\$GLOBALS['tabStructure'] = CRMFundMenuInstaller::filterTabStructure(array_replace(\$crmFundCurrentTabStructure, \$crmFundSavedTabStructure));\n";
+        if (file_put_contents($file, $contents, LOCK_EX) === false) {
+            throw new RuntimeException('Unable to write the CRMFund module menu filter.');
+        }
+
+        $GLOBALS['tabStructure'] = $tabStructure;
+        if (function_exists('sugar_cache_clear')) {
+            sugar_cache_clear('app_strings.en_us');
+        }
+
+        return 'CRMFund module menu filter installed with ' . count(self::MODULES) . ' modules; duplicate global tabs were removed.';
+    }
+
+    public static function filterTabStructure(array $tabStructure): array
+    {
         $fundraisingModules = array_flip(self::MODULES);
 
         foreach ($tabStructure as &$group) {
@@ -38,39 +70,26 @@ class CRMFundMenuInstaller
             'modules' => self::MODULES,
         );
 
-        $tabStructure = array_filter(
-            $tabStructure,
-            static function ($group, string $label): bool {
-                return $label === self::GROUP_LABEL
-                    || !is_array($group)
-                    || !empty($group['modules']);
-            },
-            ARRAY_FILTER_USE_BOTH
-        );
+        return $tabStructure;
+    }
 
-        $file = 'custom/include/tabConfig.php';
-        if (function_exists('create_custom_directory')) {
-            $file = create_custom_directory('include/tabConfig.php');
-        } else {
-            $directory = dirname($file);
-            if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
-                throw new RuntimeException('Unable to create the SuiteCRM tab configuration directory.');
-            }
+    public static function ensureRuntimeMenuFilter($event = null, $arguments = null): void
+    {
+        $tabStructure = $GLOBALS['tabStructure'] ?? array();
+        if (is_array($tabStructure)) {
+            $GLOBALS['tabStructure'] = self::filterTabStructure($tabStructure);
         }
+        self::ensureAppString();
+    }
 
-        $contents = "<?php\n\n\$GLOBALS['tabStructure'] = "
-            . var_export($tabStructure, true)
-            . ";\n";
-        if (file_put_contents($file, $contents, LOCK_EX) === false) {
-            throw new RuntimeException('Unable to write the CRMFund module menu filter.');
+    public static function ensureAppString(): void
+    {
+        if (!isset($GLOBALS['app_strings']) || !is_array($GLOBALS['app_strings'])) {
+            $GLOBALS['app_strings'] = array();
         }
-
-        $GLOBALS['tabStructure'] = $tabStructure;
-        if (function_exists('sugar_cache_clear')) {
-            sugar_cache_clear('app_strings.en_us');
+        if (empty($GLOBALS['app_strings'][self::GROUP_LABEL])) {
+            $GLOBALS['app_strings'][self::GROUP_LABEL] = 'CRMFund';
         }
-
-        return 'CRMFund module menu filter installed with ' . count(self::MODULES) . ' modules; duplicate global tabs were removed.';
     }
 
     private static function loadTabStructure(): array
