@@ -56,7 +56,7 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
             if ($cbAction === 'return' && $donationId !== '') {
                 try {
                     $amount = (float) $input->getString('amount', '0');
-                    $donor = $input->getString('donor', 'Donor');
+                    $donor = $input->getString('donor', Text::_('MOD_CRMFUND_DONOR'));
                     $freq = $input->getString('freq', 'One-Time');
                     $data['confirmation'] = $helper->completeRedirectDonation($params, $donationId, $amount, $donor, $freq);
                 } catch (\Throwable $e) {
@@ -124,7 +124,7 @@ class Dispatcher extends AbstractModuleDispatcher implements HelperFactoryAwareI
 
         $parts = preg_split('/\s+/', trim((string) $user->name), 2);
         $member = array(
-            'first_name' => $parts[0] !== '' ? $parts[0] : 'Member',
+            'first_name' => $parts[0] !== '' ? $parts[0] : Text::_('MOD_CRMFUND_MEMBER'),
             'last_name'  => $parts[1] ?? $parts[0],
             'email'      => (string) $user->email,
         );

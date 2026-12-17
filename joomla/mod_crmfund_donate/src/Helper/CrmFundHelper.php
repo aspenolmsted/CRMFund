@@ -86,7 +86,7 @@ class CrmFundHelper
 
         return array(
             'id'           => $fundId,
-            'name'         => $fundName !== '' ? $fundName : 'Designated Fund',
+            'name'         => $fundName !== '' ? $fundName : Text::_('MOD_CRMFUND_DESIGNATED_FUND'),
             'description'  => $fundDesc,
             'goal_amount'  => 0,
             'total_raised' => 0,

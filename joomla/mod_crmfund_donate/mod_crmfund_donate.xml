@@ -36,7 +36,7 @@
                     name="suitecrm_url"
                     type="url"
                     label="MOD_CRMFUND_SUITECRM_URL"
-                    description="e.g., https://suitecrm.alliance.biz"
+                    description="MOD_CRMFUND_SUITECRM_URL_DESC"
                     required="true"
                 />
                 <field
@@ -63,7 +63,7 @@
                     type="text"
                     label="MOD_CRMFUND_DISPLAY_TITLE"
                     default="Annual Fund"
-                    description="Title displayed on the Joomla donation form."
+                    description="MOD_CRMFUND_DISPLAY_TITLE_DESC"
                     required="true"
                 />
                 <field

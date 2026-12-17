@@ -52,10 +52,18 @@ if ($params->get('mode', 'donate') === 'memberships') {
         <div style="padding: 16px; margin-bottom: 16px; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; border-radius: 6px;">
             <strong><?php echo Text::_('MOD_CRMFUND_THANK_YOU'); ?>, <?php echo htmlspecialchars($confirmation['donor'], ENT_QUOTES, 'UTF-8'); ?>!</strong>
             <p style="margin: 6px 0 0 0; font-size: 14px;">
-                Your <?php echo htmlspecialchars($confirmation['frequency'], ENT_QUOTES, 'UTF-8'); ?> gift of
-                <strong>$<?php echo number_format((float) $confirmation['amount'], 2); ?></strong> to
-                <strong><?php echo htmlspecialchars($confirmation['fund_name'], ENT_QUOTES, 'UTF-8'); ?></strong> has been recorded
-                (Ref: <?php echo htmlspecialchars($confirmation['id'], ENT_QUOTES, 'UTF-8'); ?>).
+                <?php
+                $freqKey = ($confirmation['frequency'] ?? '') === 'Monthly Recurring'
+                    ? 'MOD_CRMFUND_FREQ_MONTHLY'
+                    : 'MOD_CRMFUND_FREQ_ONETIME';
+                echo Text::sprintf(
+                    'MOD_CRMFUND_CONFIRMATION',
+                    Text::_($freqKey),
+                    '$' . number_format((float) $confirmation['amount'], 2),
+                    htmlspecialchars($confirmation['fund_name'], ENT_QUOTES, 'UTF-8'),
+                    htmlspecialchars($confirmation['id'], ENT_QUOTES, 'UTF-8')
+                );
+                ?>
             </p>
         </div>
     <?php endif; ?>
