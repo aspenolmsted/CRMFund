@@ -20,9 +20,9 @@ $manifest = array(
     'icon' => '',
     'is_uninstallable' => true,
     'name' => 'SuiteCRM Fundraising Extension',
-    'published_date' => '2026-11-28 11:30:00',
+    'published_date' => '2026-12-22 12:00:00',
     'type' => 'module',
-    'version' => '1.1.5',
+    'version' => '1.1.6',
     'remove_tables' => 'prompt',
 );
 
@@ -106,6 +106,10 @@ $installdefs = array(
             'to' => 'custom/Extension/modules/Schedulers',
         ),
         array(
+            'from' => '<basepath>/custom/Extension/modules/Administration',
+            'to' => 'custom/Extension/modules/Administration',
+        ),
+        array(
             'from' => '<basepath>/custom/Extension/application/Ext/EntryPointRegistry',
             'to' => 'custom/Extension/application/Ext/EntryPointRegistry',
         ),
@@ -120,6 +124,16 @@ $installdefs = array(
         array(
             'from' => '<basepath>/custom/Extension/application/Ext/Language/en_us.fr_fundraising.php',
             'to_module' => 'application',
+            'language' => 'en_us',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Administration/Ext/Language/en_us.crmfund_license.php',
+            'to_module' => 'Administration',
+            'language' => 'en_us',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Schedulers/Ext/Language/en_us.crmfund_license.php',
+            'to_module' => 'Schedulers',
             'language' => 'en_us',
         ),
     ),

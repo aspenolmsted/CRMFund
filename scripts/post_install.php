@@ -18,16 +18,29 @@ if (!function_exists('post_install')) {
         echo $result['message'] . PHP_EOL;
 
         $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::fr_expire_memberships' AND deleted = 0");
+        if (!$exists) {
+            $scheduler = BeanFactory::newBean('Schedulers');
+            $scheduler->name = 'Expire Memberships';
+            $scheduler->job = 'function::fr_expire_memberships';
+            $scheduler->date_time_start = '2015-01-01 00:00:00';
+            $scheduler->date_time_end = null;
+            $scheduler->job_interval = '0::2::*::*::*';
+            $scheduler->status = 'Active';
+            $scheduler->catch_up = 0;
+            $scheduler->save();
+        }
+
+        $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::crmfundLicenseValidation' AND deleted = 0");
         if ($exists) {
             return;
         }
 
         $scheduler = BeanFactory::newBean('Schedulers');
-        $scheduler->name = 'Expire Memberships';
-        $scheduler->job = 'function::fr_expire_memberships';
+        $scheduler->name = 'CRMFund License Validation';
+        $scheduler->job = 'function::crmfundLicenseValidation';
         $scheduler->date_time_start = '2015-01-01 00:00:00';
         $scheduler->date_time_end = null;
-        $scheduler->job_interval = '0::2::*::*::*';
+        $scheduler->job_interval = '0::3::*::*::*';
         $scheduler->status = 'Active';
         $scheduler->catch_up = 0;
         $scheduler->save();

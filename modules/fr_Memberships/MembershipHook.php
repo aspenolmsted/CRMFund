@@ -9,6 +9,17 @@ class MembershipHook
     // Fills in the default expiration date and name, and flips lapsed memberships to Expired.
     public function beforeSave(&$bean, $event, $arguments)
     {
+        try {
+            require_once 'modules/fr_Funds/CRMFundLicense.php';
+            if (!CRMFundLicense::isValid() && !empty($GLOBALS['log'])) {
+                $GLOBALS['log']->warn('CRMFund license is not currently valid.');
+            }
+        } catch (Throwable $e) {
+            if (!empty($GLOBALS['log'])) {
+                $GLOBALS['log']->error('Unable to check CRMFund license status.');
+            }
+        }
+
         $db = DBManagerFactory::getInstance();
 
         if (empty($bean->start_date)) {

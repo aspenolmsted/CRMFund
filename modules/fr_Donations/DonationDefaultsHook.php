@@ -9,6 +9,17 @@ class DonationDefaultsHook
     // Defaults a blank donation name to "<donor> - <date received>".
     public function beforeSave(&$bean, $event, $arguments)
     {
+        try {
+            require_once 'modules/fr_Funds/CRMFundLicense.php';
+            if (!CRMFundLicense::isValid() && !empty($GLOBALS['log'])) {
+                $GLOBALS['log']->warn('CRMFund license is not currently valid.');
+            }
+        } catch (Throwable $e) {
+            if (!empty($GLOBALS['log'])) {
+                $GLOBALS['log']->error('Unable to check CRMFund license status.');
+            }
+        }
+
         if (isset($bean->transaction_id) && trim((string) $bean->transaction_id) === '') {
             $db = DBManagerFactory::getInstance();
             $id = $db->quote((string) $bean->id);
