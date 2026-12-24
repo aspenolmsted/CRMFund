@@ -9,18 +9,41 @@ defined('ABSPATH') || exit;
 class CrmFundClient
 {
     private const DONATION_MODULE = 'fr_Donations';
+    private const SESSION_CACHE_TTL = 3600;
+    private const PUBLIC_CACHE_TTL = 120;
+    private const READ_METHODS = ['get_entry_list', 'get_entry', 'search_by_module'];
 
     private ?string $sessionId = null;
+    private bool $sessionFromCache = false;
 
-    private function call(Params $params, string $method, array $restData): array
+    private function getBaseUrl(Params $params): string
     {
         $rawUrl  = trim((string) $params->get('suitecrm_url', ''));
         $baseUrl = preg_replace('#/(index\.php|service/v4_1/rest\.php)$#i', '', rtrim($rawUrl, '/'));
         if ($baseUrl === '') {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
             throw new \RuntimeException(__('SuiteCRM URL is not configured in CRMFund settings.', 'crmfund-donate'));
         }
 
-        $endpoint = $baseUrl . '/service/v4_1/rest.php';
+        return $baseUrl;
+    }
+
+    private function call(Params $params, string $method, array $restData): array
+    {
+        try {
+            return $this->callOnce($params, $method, $restData);
+        } catch (\RuntimeException $e) {
+            if (!$this->retryWithFreshSession($params, $method, $restData)) {
+                throw $e;
+            }
+            $restData['session'] = $this->login($params);
+            return $this->callOnce($params, $method, $restData);
+        }
+    }
+
+    private function callOnce(Params $params, string $method, array $restData): array
+    {
+        $endpoint = $this->getBaseUrl($params) . '/service/v4_1/rest.php';
         $response = wp_remote_post($endpoint, [
             'timeout' => 30,
             'body'    => [
@@ -56,10 +79,32 @@ class CrmFundClient
         return $decoded;
     }
 
+    /** Drops a possibly stale cached session and allows one retry for read-only calls. */
+    private function retryWithFreshSession(Params $params, string $method, array $restData): bool
+    {
+        if ($method === 'login' || !$this->sessionFromCache || empty($restData['session'])
+            || !in_array($method, self::READ_METHODS, true)) {
+            return false;
+        }
+
+        $this->sessionFromCache = false;
+        $this->sessionId = null;
+        $this->forgetCachedSession($params);
+
+        return true;
+    }
+
     private function login(Params $params): string
     {
         if ($this->sessionId !== null) {
             return $this->sessionId;
+        }
+
+        $cached = $this->getCachedSession($params);
+        if ($cached !== null) {
+            $this->sessionId = $cached;
+            $this->sessionFromCache = true;
+            return $cached;
         }
 
         $res = $this->call($params, 'login', [
@@ -74,7 +119,65 @@ class CrmFundClient
             throw new \RuntimeException('Failed to authenticate with SuiteCRM.');
         }
 
-        return $this->sessionId = (string) $res['id'];
+        $this->sessionId = (string) $res['id'];
+        $this->storeCachedSession($params, $this->sessionId);
+
+        return $this->sessionId;
+    }
+
+    private function sessionCacheKey(Params $params): string
+    {
+        return 'crmfund_sc_' . md5(
+            $this->getBaseUrl($params) . '|'
+            . (string) $params->get('suitecrm_user', '') . '|'
+            . md5((string) $params->get('suitecrm_password', ''))
+        );
+    }
+
+    private function getCachedSession(Params $params): ?string
+    {
+        if (!function_exists('get_transient')) {
+            return null;
+        }
+        $data = get_transient($this->sessionCacheKey($params));
+
+        return is_string($data) && $data !== '' ? $data : null;
+    }
+
+    private function storeCachedSession(Params $params, string $sessionId): void
+    {
+        if (function_exists('set_transient')) {
+            set_transient($this->sessionCacheKey($params), $sessionId, self::SESSION_CACHE_TTL);
+        }
+    }
+
+    private function forgetCachedSession(Params $params): void
+    {
+        if (function_exists('delete_transient')) {
+            delete_transient($this->sessionCacheKey($params));
+        }
+    }
+
+    /** Serves public read-only data from transients for a short TTL. */
+    private function cachedPublic(Params $params, string $what, array $args, callable $callback): array
+    {
+        if (!function_exists('get_transient') || !function_exists('set_transient')) {
+            return $callback();
+        }
+        $scope = md5($this->getBaseUrl($params) . '|' . (string) $params->get('suitecrm_user', ''));
+        $key   = 'crmfund_pub_' . $what . '_' . $scope . '_' . md5((string) wp_json_encode($args));
+        $hit   = get_transient($key);
+        if (is_array($hit)) {
+            return $hit;
+        }
+
+        $result = $callback();
+
+        if (is_array($result)) {
+            set_transient($key, $result, self::PUBLIC_CACHE_TTL);
+        }
+
+        return $result;
     }
 
     public static function cleanId(string $id): string
@@ -347,6 +450,13 @@ class CrmFundClient
 
     /** @return array<string,array> Levels keyed by id, cheapest first */
     public function getLevels(Params $params, bool $activeOnly = true): array
+    {
+        return $this->cachedPublic($params, 'levels', [$activeOnly], function () use ($params, $activeOnly): array {
+            return $this->loadLevels($params, $activeOnly);
+        });
+    }
+
+    private function loadLevels(Params $params, bool $activeOnly = true): array
     {
         $levels = [];
         $query  = $activeOnly ? "fr_membership_levels.level_status = 'Active'" : '';

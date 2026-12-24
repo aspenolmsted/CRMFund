@@ -9,6 +9,8 @@ namespace Alliance\Module\CrmfundDonate\Site\Helper;
 defined('_JEXEC') or die;
 
 use Alliance\Library\CrmPayments\PaymentGatewayService;
+use Joomla\CMS\Cache\CacheControllerFactoryInterface;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Http\HttpFactory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
@@ -19,10 +21,14 @@ class CrmFundHelper
     private const DONATION_MODULE = 'fr_Donations';
     private const FUND_ID_FIELD   = 'fund_id';
     private const PAYMENT_METHOD  = 'Credit Card';
+    private const SESSION_CACHE_TTL = 3600;
+    private const PUBLIC_CACHE_TTL = 120;
+    private const READ_METHODS = array('get_entry_list', 'get_entry', 'search_by_module');
 
     private ?string $sessionId = null;
+    private bool $sessionFromCache = false;
 
-    private function call(Registry $params, string $method, array $restData): array
+    private function getBaseUrl(Registry $params): string
     {
         $rawUrl = trim((string) $params->get('suitecrm_url', ''));
         $baseUrl = preg_replace('#/(index\.php|service/v4_1/rest\.php)$#i', '', rtrim($rawUrl, '/'));
@@ -30,7 +36,25 @@ class CrmFundHelper
             throw new \RuntimeException('SuiteCRM URL is not configured in the CRMFund module.');
         }
 
-        $endpoint = $baseUrl . '/service/v4_1/rest.php';
+        return $baseUrl;
+    }
+
+    private function call(Registry $params, string $method, array $restData): array
+    {
+        try {
+            return $this->callOnce($params, $method, $restData);
+        } catch (\RuntimeException $e) {
+            if (!$this->retryWithFreshSession($params, $method, $restData)) {
+                throw $e;
+            }
+            $restData['session'] = $this->login($params);
+            return $this->callOnce($params, $method, $restData);
+        }
+    }
+
+    private function callOnce(Registry $params, string $method, array $restData): array
+    {
+        $endpoint = $this->getBaseUrl($params) . '/service/v4_1/rest.php';
         $http = (new HttpFactory())->getHttp();
         $response = $http->post($endpoint, array(
             'method'        => $method,
@@ -56,10 +80,32 @@ class CrmFundHelper
         return $decoded;
     }
 
+    /** Drops a possibly stale cached session and allows one retry for read-only calls. */
+    private function retryWithFreshSession(Registry $params, string $method, array $restData): bool
+    {
+        if ($method === 'login' || !$this->sessionFromCache || empty($restData['session'])
+            || !in_array($method, self::READ_METHODS, true)) {
+            return false;
+        }
+
+        $this->sessionFromCache = false;
+        $this->sessionId = null;
+        $this->forgetCachedSession($params);
+
+        return true;
+    }
+
     private function login(Registry $params): string
     {
         if ($this->sessionId !== null) {
             return $this->sessionId;
+        }
+
+        $cached = $this->getCachedSession($params);
+        if ($cached !== null) {
+            $this->sessionId = $cached;
+            $this->sessionFromCache = true;
+            return $cached;
         }
 
         $res = $this->call($params, 'login', array(
@@ -75,7 +121,93 @@ class CrmFundHelper
         }
 
         $this->sessionId = (string) $res['id'];
+        $this->storeCachedSession($params, $this->sessionId);
         return $this->sessionId;
+    }
+
+    private function sessionCacheKey(Registry $params): string
+    {
+        return 'crm_fund.session.' . md5(
+            $this->getBaseUrl($params) . '|'
+            . (string) $params->get('suitecrm_user', '') . '|'
+            . md5((string) $params->get('suitecrm_password', ''))
+        );
+    }
+
+    private function cache()
+    {
+        try {
+            return Factory::getContainer()->get(CacheControllerFactoryInterface::class)->create();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function getCachedSession(Registry $params): ?string
+    {
+        try {
+            $cache = $this->cache();
+            if ($cache === null) {
+                return null;
+            }
+            $data = $cache->get($this->sessionCacheKey($params));
+            return is_string($data) && $data !== '' ? $data : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function storeCachedSession(Registry $params, string $sessionId): void
+    {
+        try {
+            $cache = $this->cache();
+            if ($cache === null) {
+                return;
+            }
+            $cache->setLifeTime(self::SESSION_CACHE_TTL);
+            $cache->store($sessionId, $this->sessionCacheKey($params));
+        } catch (\Throwable $e) {
+        }
+    }
+
+    private function forgetCachedSession(Registry $params): void
+    {
+        try {
+            $cache = $this->cache();
+            if ($cache !== null) {
+                $cache->remove($this->sessionCacheKey($params));
+            }
+        } catch (\Throwable $e) {
+        }
+    }
+
+    /** Serves public read-only data from the Joomla cache for a short TTL. */
+    private function cachedPublic(Registry $params, string $what, array $args, callable $callback): array
+    {
+        $scope = md5($this->getBaseUrl($params) . '|' . (string) $params->get('suitecrm_user', ''));
+        $key = 'crm_fund.public.' . $what . '.' . $scope . '.' . md5((string) json_encode($args));
+        $cache = $this->cache();
+        if ($cache !== null) {
+            try {
+                $hit = $cache->get($key);
+                if (is_array($hit)) {
+                    return $hit;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        $result = $callback();
+
+        if ($cache !== null && is_array($result)) {
+            try {
+                $cache->setLifeTime(self::PUBLIC_CACHE_TTL);
+                $cache->store($result, $key);
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return $result;
     }
 
     public function getFundDisplayInfo(Registry $params): array
@@ -419,6 +551,13 @@ class CrmFundHelper
 
     /** @return array<string,array> Levels keyed by id */
     public function getLevels(Registry $params, bool $activeOnly = true): array
+    {
+        return $this->cachedPublic($params, 'levels', array($activeOnly), function () use ($params, $activeOnly): array {
+            return $this->loadLevels($params, $activeOnly);
+        });
+    }
+
+    private function loadLevels(Registry $params, bool $activeOnly = true): array
     {
         $query = $activeOnly ? "fr_membership_levels.level_status = 'Active'" : '';
         $levels = array();
