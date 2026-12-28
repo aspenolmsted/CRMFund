@@ -6,7 +6,6 @@
 
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Autoload\ClassLoader;
 use Joomla\CMS\Extension\Service\Provider\HelperFactory;
 use Joomla\CMS\Extension\Service\Provider\Module;
 use Joomla\CMS\Extension\Service\Provider\ModuleDispatcherFactory;
@@ -21,7 +20,7 @@ return new class () implements ServiceProviderInterface {
         // library's own src/ namespace with Joomla's class loader.
         $crmpaymentsSrc = JPATH_LIBRARIES . '/crmpayments/src';
         if (is_dir($crmpaymentsSrc)) {
-            ClassLoader::getInstance()->addPrefix('Alliance\\Library\\CrmPayments\\', $crmpaymentsSrc);
+            \JLoader::registerNamespace('Alliance\\Library\\CrmPayments', $crmpaymentsSrc);
         }
 
         $container->registerServiceProvider(new ModuleDispatcherFactory('\\Alliance\\Module\\CrmfundDonate'));

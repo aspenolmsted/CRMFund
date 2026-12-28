@@ -7,7 +7,7 @@
     <creationDate>2026-11-28</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.7.1</version>
+    <version>1.7.2</version>
     <description>MOD_CRMFUND_DONATE_DESCRIPTION</description>
     <namespace path="src">Alliance\Module\CrmfundDonate</namespace>
 
@@ -166,6 +166,6 @@
     </config>
 
     <updateservers>
-        <server type="extension" priority="1" name="CRMFund Donation Updates">https://raw.githubusercontent.com/aspenolmsted/CRMFund/refs/heads/main/joomla/mod_crmfund_donate/mod_crmfund_donate.xml</server>
+        <server type="extension" priority="1" name="CRMFund Donation Updates">https://raw.githubusercontent.com/aspenolmsted/CRMFund/refs/heads/main/joomla/mod_crmfund_donate/mod_crmfund_donate-update.xml</server>
     </updateservers>
 </extension>
