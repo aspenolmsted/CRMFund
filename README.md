@@ -25,6 +25,7 @@ Contacts show **Memberships**, **Donations** and **Pledges** subpanels.
 - Set a contact, level and start date. If the expiration date is left blank it defaults to the start date plus the level's duration; a blank name defaults to `<Level> Membership <start date>`.
 - Selecting a level in the membership edit view defaults the dues amount to that level's dues; the amount can still be changed manually.
 - Memberships and donations have a Payment Method dropdown, including Split Tender. Split Tender identifies the method but does not record its components. Membership dues and payment references are recorded on the membership, not as donations.
+- New donations default `Tax Deductible Amount` to `(amount − fund benefit FMV) × fund deductible percent`. Funds have **Tax Deductible** (default on), **Tax Deductible Percent** (default 100) and **Benefit Amount (FMV)** fields for quid pro quo gifts; the benefit is skipped when fund and donation currencies differ. The default applies only on create when the field is blank — manual values and updates are never overwritten, and gifts without a fund default to 100% of the amount.
 - Statuses: Pending, Active, Expired, Cancelled. Saving an Active membership whose expiration date has passed sets it to Expired.
 - Installing the package registers an **Expire Memberships** scheduler job (daily at 2:00 AM) that expires all lapsed Active memberships. SuiteCRM cron must be running. The job is removed on uninstall.
 
@@ -129,6 +130,41 @@ Set the `mod_crmfund_donate` module's **Display Mode** to *My Memberships* (use 
 
 Joomla and WordPress record the payment method as **Credit Card** for memberships regardless of the configured gateway, including PayPal and None. Joomla does the same for donations.
 
+## Donor Self-Service (My Giving)
+
+Both site extensions offer a donor portal for logged-in users whose site email matches a SuiteCRM Contacts record.
+
+- **Joomla**: set a module instance's **Display Mode** to *My Giving*. Donors see their donation history (date, fund, amount, status, method), memberships, and per-year **Tax receipts** download links.
+- **WordPress**: add `[crmfund_mygiving]` to a page for the same view.
+
+Receipt downloads require a shared secret: set the module's **Donor Portal Secret** (or the plugin's **Donor Portal Secret** setting) to a random string, and set the same value as `crmfund_donor_secret` in SuiteCRM's `config.php` `$sugar_config` (if unset, SuiteCRM's `unique_key` is used instead — enter that value in the site settings). The site mints short-lived HMAC links to the `frDonorPortal` entry point (`modules/fr_DonorPortal/frdonorportal.php`, `auth=false`), which regenerates the receipt PDF through the Tax Receipts template engine on each download — no SuiteCRM login required. Leaving the secret blank disables receipt links but history still works.
+
+**SuiteCRM install note**: `modules/fr_DonorPortal/` and the `fr_donor_portal.php`/`fr_donor_webhook.php` entry-point registry files ship in `CRMFund.zip`; run **Quick Repair and Rebuild** after upgrading so the entry points and new fields register.
+
+## Recurring Gifts (Subscriptions)
+
+When the payment gateway is **Stripe** or **PayPal Express**, donors can check "Make this a recurring gift" and choose **Monthly, Quarterly, or Yearly**. Stripe creates a Subscription the donor confirms inline (handles 3DS); PayPal redirects the donor to its hosted approval page. Each gateway bills automatically each cycle.
+
+**Stripe setup:**
+
+1. Install the updated **CRM Payments** library/plugin (v1.2.0) — it adds the subscription API.
+2. In SuiteCRM `config.php`, set `$sugar_config['crmfund_stripe_webhook_secret']` to the webhook signing secret from Stripe.
+3. In the Stripe dashboard, add a webhook endpoint: `<suitecrm_url>/index.php?entryPoint=frDonorWebhook` with events `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`.
+
+**PayPal setup:**
+
+1. Install CRM Payments v1.2.0 and enter the **PayPal REST Client ID** and **Secret** in the site settings/module parameters (PayPal Developer dashboard → app → Client ID/Secret). The existing NVP username/password/signature remain for one-time payments.
+2. In SuiteCRM `config.php`, set `$sugar_config['crmfund_paypal_client_id']`, `crmfund_paypal_secret`, `crmfund_paypal_webhook_id` (the webhook ID from the PayPal dashboard), and optionally `crmfund_paypal_sandbox = true`.
+3. In the PayPal Developer dashboard, add a webhook: `<suitecrm_url>/index.php?entryPoint=frPayPalWebhook` with events `BILLING.SUBSCRIPTION.ACTIVATED`, `BILLING.SUBSCRIPTION.CANCELLED`, `BILLING.SUBSCRIPTION.SUSPENDED`, `BILLING.SUBSCRIPTION.EXPIRED`, `PAYMENT.SALE.COMPLETED`, `PAYMENT.SALE.DENIED`.
+
+**Shared:** run **Quick Repair and Rebuild** so the `frDonorWebhook`/`frPayPalWebhook` entry points and the new `fr_donations`/`contacts` recurring fields register.
+
+Each billing event creates a normal `fr_Donations` record (Completed; Failed on payment failure) with the fund and tax-deductible amount taken from the donor's recurring settings, so tax receipts keep working unchanged. Subscription updates sync the contact's `recurring_status` (Active / Paused / Canceling / Canceled).
+
+In **My Giving**, donors see their recurring gift status and can **pause**, **resume**, and **cancel**. Stripe donors also get a **billing portal** link for card updates; PayPal has no equivalent — card changes require cancelling and resubscribing (the portal explains this). PayPal cancellation is immediate rather than at period end.
+
+**Limitations:** one active recurring gift per donor contact, and gifts are recorded only when the webhook is configured — without it, subscriptions bill but no CRM records appear. PayPal plans are created per amount/frequency and cached on the site.
+
 ## WordPress Plugin
 
 The `wordpress/crmfund-donate` plugin is the WordPress edition of the donation module: donors are matched or created in Contacts by email and gifts are written to `fr_Donations` (Pending → Completed / Failed / Cancelled). Stripe and PayPal Express use the **CRM Payments** WordPress plugin, which must be active.
@@ -137,5 +173,6 @@ The `wordpress/crmfund-donate` plugin is the WordPress edition of the donation m
 2. Configure the **CRMFund Donate** admin menu (SuiteCRM connection, default fund, presets, gateway keys).
 3. Add `[crmfund_donate]` to a page. Optional attributes: `fund_id`, `title`, `description`, `presets="25,50,100"`. Fund overrides are HMAC-signed in the form.
 4. Add `[crmfund_memberships]` to a page for a **My Memberships** view: logged-in users see their memberships (matched to a SuiteCRM contact by WordPress email), can renew, or join a new level. Dues are charged through the configured gateway and recorded on the membership, which becomes Active on payment (Pending with the "None" gateway).
+5. Add `[crmfund_mygiving]` for the **My Giving** donor portal (history, memberships, tax receipts — see Donor Self-Service above).
 
 See [wordpress/README.md](wordpress/README.md) for details.

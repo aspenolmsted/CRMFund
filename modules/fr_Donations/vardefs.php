@@ -289,6 +289,27 @@ $dictionary['fr_Donations'] = [
             'len' => 50,
             'comment' => 'Payment processor driver (e.g., stripe, paypal_express)',
         ),
+        'is_recurring' => [
+            'name' => 'is_recurring',
+            'vname' => 'LBL_IS_RECURRING',
+            'type' => 'bool',
+            'default' => '0',
+            'audited' => true,
+        ],
+        'recurring_frequency' => [
+            'name' => 'recurring_frequency',
+            'vname' => 'LBL_RECURRING_FREQUENCY',
+            'type' => 'enum',
+            'options' => 'fr_recurring_frequency_list',
+            'len' => 20,
+        ],
+        'subscription_id' => [
+            'name' => 'subscription_id',
+            'vname' => 'LBL_SUBSCRIPTION_ID',
+            'type' => 'varchar',
+            'len' => 128,
+            'comment' => 'Payment gateway subscription/agreement ID for recurring gifts',
+        ],
     ],
     'indices' => [
         [

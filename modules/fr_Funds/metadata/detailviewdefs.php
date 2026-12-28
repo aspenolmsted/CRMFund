@@ -15,8 +15,10 @@ $viewdefs['fr_Funds']['DetailView'] = [
         'default' => [
             ['name', 'fund_code'],
             ['gl_account_number', 'is_restricted'],
+            ['is_tax_deductible', 'tax_deductible_percent'],
             ['fund_status', 'assigned_user_name'],
-            ['target_amount', 'total_received'],
+            ['tax_benefit_amount', 'target_amount'],
+            ['total_received'],
             ['description'],
         ],
     ],

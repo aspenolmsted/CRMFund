@@ -58,6 +58,9 @@ $mod_strings = [
 
     'LBL_DONATION_STATUS' => 'Donation Status',
     'LBL_PAYMENT_GATEWAY' => 'Payment Gateway',
+    'LBL_IS_RECURRING' => 'Recurring Gift',
+    'LBL_RECURRING_FREQUENCY' => 'Recurring Frequency',
+    'LBL_SUBSCRIPTION_ID' => 'Subscription ID',
 ];
 
 $mod_strings['LBL_PRINT_AS_PDF'] = 'Print as PDF';

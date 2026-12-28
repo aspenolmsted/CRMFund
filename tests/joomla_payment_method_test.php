@@ -72,6 +72,21 @@ namespace Joomla\CMS\Http {
     }
 }
 
+namespace Joomla\CMS\Language {
+    class Text
+    {
+        public static function _($key, ...$args)
+        {
+            return (string) $key;
+        }
+
+        public static function sprintf($key, ...$args)
+        {
+            return (string) $key;
+        }
+    }
+}
+
 namespace Joomla\CMS\Uri {
     class Uri
     {

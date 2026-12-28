@@ -22,7 +22,7 @@ $manifest = array(
     'name' => 'SuiteCRM Fundraising Extension',
     'published_date' => '2026-12-22 12:00:00',
     'type' => 'module',
-    'version' => '1.2.0',
+    'version' => '1.5.0',
     'remove_tables' => 'prompt',
 );
 
@@ -88,6 +88,10 @@ $installdefs = array(
         array(
             'from' => '<basepath>/modules/fr_TaxReceipts',
             'to' => 'modules/fr_TaxReceipts',
+        ),
+        array(
+            'from' => '<basepath>/modules/fr_DonorPortal',
+            'to' => 'modules/fr_DonorPortal',
         ),
         array(
             'from' => '<basepath>/custom/Extension/modules/Contacts',

@@ -325,8 +325,19 @@ class CrmFundHelper
         $giftTitle = $fund['name'] . ' - ' . $firstName . ' ' . $lastName . ' ($' . number_format($amount, 2) . ')';
         $tributeNote = trim((string) ($payload['tribute'] ?? ''));
         $isRecurring = !empty($payload['is_recurring']);
-        $recurringLabel = $isRecurring ? 'Monthly Recurring' : 'One-Time';
+        $freqKey = strtolower(trim((string) ($payload['recurring_frequency'] ?? 'monthly')));
+        if (!in_array($freqKey, array('monthly', 'quarterly', 'yearly'), true)) {
+            $freqKey = 'monthly';
+        }
+        $recurringLabel = $isRecurring ? ucfirst($freqKey) . ' Recurring' : 'One-Time';
         $baseDesc = 'Frequency: ' . $recurringLabel . ($tributeNote !== '' ? "\nTribute/Note: " . $tributeNote : '');
+
+        // Gateway-managed recurring gift: Stripe creates a Subscription the
+        // donor confirms inline; PayPal redirects to its hosted approval page.
+        // The webhook records each billed cycle as a gift.
+        if ($isRecurring && in_array($gatewayDriver, array('stripe', 'paypal_express'), true)) {
+            return $this->submitSubscription($params, $payload, $contactId, $amount, $giftTitle, $fundId, $freqKey, $recurringLabel, $email, $gatewayDriver, $moduleId);
+        }
 
         $initialStatus = ($gatewayDriver === 'none') ? 'Completed' : 'Pending';
 
@@ -341,6 +352,10 @@ class CrmFundHelper
             array('name' => 'tribute', 'value' => $tributeNote),
             array('name' => 'description', 'value' => $baseDesc),
         );
+
+        if ($isRecurring) {
+            $fields[] = array('name' => 'recurring_frequency', 'value' => ucfirst($freqKey));
+        }
 
         if ($fundId !== '') {
             $fields[] = array('name' => self::FUND_ID_FIELD, 'value' => $fundId);
@@ -435,6 +450,211 @@ class CrmFundHelper
         );
 
         throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_PAYMENT_FAILED', $payResult->message));
+    }
+
+    /**
+     * Creates a Stripe subscription for a recurring gift and records the
+     * subscription state on the donor's Contacts record.
+     */
+    private function submitSubscription(Registry $params, array $payload, string $contactId, float $amount, string $title, string $fundId, string $freqKey, string $freq, string $email, string $driver = 'stripe', int $moduleId = 0): array
+    {
+        if ($driver === 'paypal_express') {
+            return $this->submitPayPalSubscription($params, $payload, $contactId, $amount, $title, $fundId, $freqKey, $freq, $email, $moduleId);
+        }
+
+        $paymentToken = trim((string) ($payload['payment_method_token'] ?? ''));
+
+        $pay = (new PaymentGatewayService())->createSubscription($params, array(
+            'amount'               => $amount,
+            'currency'             => (string) $params->get('currency', 'USD'),
+            'description'          => $title,
+            'reference_id'         => $contactId,
+            'payment_method_token' => $paymentToken,
+            'frequency'            => $freqKey,
+            'customer_email'       => $email,
+        ));
+
+        if ($pay->subscriptionId === '' || (!$pay->isSuccessful && $pay->clientSecret === '')) {
+            throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_SUBSCRIPTION_START', $pay->message));
+        }
+
+        $this->updateRecurring($params, $contactId, array(
+            'recurring_status'        => $pay->isSuccessful ? 'Active' : 'Pending',
+            'recurring_frequency'     => ucfirst($freqKey),
+            'recurring_amount'        => $amount,
+            'recurring_fund_id'       => $fundId,
+            'recurring_gateway'       => 'stripe',
+            'gateway_subscription_id' => $pay->subscriptionId,
+            'gateway_customer_id'     => $pay->customerId,
+            'recurring_started'       => date('Y-m-d'),
+            'recurring_end_date'      => '',
+        ));
+
+        $firstName = trim((string) ($payload['first_name'] ?? ''));
+        $lastName  = trim((string) ($payload['last_name'] ?? ''));
+
+        return array(
+            'id'                         => $pay->subscriptionId,
+            'contact_id'                 => $contactId,
+            'fund_name'                  => $this->getFundDisplayInfo($params)['name'] ?? '',
+            'amount'                     => $amount,
+            'donor'                      => trim($firstName . ' ' . $lastName),
+            'frequency'                  => $freq,
+            'tx_ref'                     => $pay->subscriptionId,
+            'subscription_id'            => $pay->subscriptionId,
+            'subscription_client_secret' => $pay->clientSecret,
+            'redirect_url'               => '',
+        );
+    }
+
+    /**
+     * Creates a PayPal Billing Subscription for a recurring gift, records the
+     * pending state on the donor's Contacts record and in the session, and
+     * returns the hosted approval URL for the donor to complete on paypal.com.
+     */
+    private function submitPayPalSubscription(Registry $params, array $payload, string $contactId, float $amount, string $title, string $fundId, string $freqKey, string $freq, string $email, int $moduleId): array
+    {
+        $base       = Uri::getInstance()->toString(array('scheme', 'host', 'port', 'path'));
+        $returnUrl  = $base . '?crmfund_cb=sub_return&crmfund_mod=' . $moduleId;
+        $cancelUrl  = $base . '?crmfund_cb=sub_cancel&crmfund_mod=' . $moduleId;
+        $fundName   = $this->getFundDisplayInfo($params)['name'] ?? '';
+
+        $pay = (new PaymentGatewayService())->createPayPalSubscription($params, array(
+            'amount'         => $amount,
+            'currency'       => (string) $params->get('currency', 'USD'),
+            'description'    => $title,
+            'reference_id'   => $contactId,
+            'customer_email' => $email,
+            'frequency'      => $freqKey,
+            'brand_name'     => (string) $params->get('fund_display_name', 'Recurring Gift'),
+            'return_url'     => $returnUrl,
+            'cancel_url'     => $cancelUrl,
+        ));
+
+        if ($pay->subscriptionId === '' || $pay->redirectUrl === '') {
+            throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_SUBSCRIPTION_START', $pay->message));
+        }
+
+        $this->updateRecurring($params, $contactId, array(
+            'recurring_status'        => 'Pending',
+            'recurring_frequency'     => ucfirst($freqKey),
+            'recurring_amount'        => $amount,
+            'recurring_fund_id'       => $fundId,
+            'recurring_gateway'       => 'paypal',
+            'gateway_subscription_id' => $pay->subscriptionId,
+            'gateway_customer_id'     => '',
+            'recurring_started'       => date('Y-m-d'),
+            'recurring_end_date'      => '',
+        ));
+
+        $firstName = trim((string) ($payload['first_name'] ?? ''));
+        $lastName  = trim((string) ($payload['last_name'] ?? ''));
+
+        // Stash the pending signup so the return handler can correlate it.
+        Factory::getApplication()->getSession()->set('crmfund_sub_' . $moduleId, array(
+            'contact_id'      => $contactId,
+            'subscription_id' => $pay->subscriptionId,
+            'amount'          => $amount,
+            'donor'           => trim($firstName . ' ' . $lastName),
+            'frequency'       => $freq,
+            'fund_name'       => $fundName,
+        ));
+
+        return array(
+            'id'               => $pay->subscriptionId,
+            'contact_id'       => $contactId,
+            'fund_name'        => $fundName,
+            'amount'           => $amount,
+            'donor'            => trim($firstName . ' ' . $lastName),
+            'frequency'        => $freq,
+            'tx_ref'           => $pay->subscriptionId,
+            'subscription_id'  => $pay->subscriptionId,
+            'redirect_url'     => $pay->redirectUrl,
+        );
+    }
+
+    /**
+     * Confirms a PayPal subscription after the donor returns from the hosted
+     * approval page. Verifies the subscription id stored on the contact and
+     * that PayPal reports it ACTIVE, then marks the recurring gift Active.
+     */
+    public function completePayPalSubscriptionReturn(Registry $params, array $pending, string $subscriptionId): array
+    {
+        $contactId = (string) ($pending['contact_id'] ?? '');
+        if ($contactId === '') {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_EXPIRED'));
+        }
+
+        $recurring = $this->getRecurring($params, $contactId);
+        $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
+        if ($stored === '' || $stored !== $subscriptionId) {
+            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_MISMATCH'));
+        }
+
+        $sub    = (new PaymentGatewayService())->getPayPalSubscription($params, $subscriptionId);
+        $status = (string) ($sub['status'] ?? '');
+        if ($status !== 'ACTIVE') {
+            throw new \RuntimeException(Text::sprintf('MOD_CRMFUND_ERR_SUBSCRIPTION_PENDING', $status !== '' ? $status : 'unknown'));
+        }
+
+        $this->updateRecurring($params, $contactId, array(
+            'recurring_status'   => 'Active',
+            'recurring_end_date' => '',
+        ));
+
+        return array(
+            'id'         => $subscriptionId,
+            'fund_name'  => (string) ($pending['fund_name'] ?? ''),
+            'amount'     => (float) ($pending['amount'] ?? 0),
+            'donor'      => (string) ($pending['donor'] ?? ''),
+            'frequency'  => (string) ($pending['frequency'] ?? 'Recurring'),
+            'tx_ref'     => $subscriptionId,
+            'recurring'  => true,
+        );
+    }
+
+    /** Marks an unapproved PayPal subscription as canceled after the donor abandons approval. */
+    public function cancelPayPalSubscriptionSignup(Registry $params, array $pending): void
+    {
+        $contactId = (string) ($pending['contact_id'] ?? '');
+        $subId     = (string) ($pending['subscription_id'] ?? '');
+        if ($contactId === '' || $subId === '') {
+            return;
+        }
+
+        $recurring = $this->getRecurring($params, $contactId);
+        if ((string) ($recurring['gateway_subscription_id'] ?? '') !== $subId) {
+            return;
+        }
+
+        $this->updateRecurring($params, $contactId, array(
+            'recurring_status'   => 'Canceled',
+            'recurring_end_date' => date('Y-m-d'),
+        ));
+    }
+
+    /** Recurring-gift fields stored on the donor's Contacts record. */
+    public function getRecurring(Registry $params, string $contactId): array
+    {
+        return $this->getEntry($params, 'Contacts', $contactId, array(
+            'id', 'recurring_status', 'recurring_frequency', 'recurring_amount',
+            'recurring_fund_id', 'recurring_gateway', 'gateway_subscription_id',
+            'gateway_customer_id', 'recurring_started', 'recurring_end_date',
+        ));
+    }
+
+    /** Writes recurring-gift fields onto a Contacts record. */
+    public function updateRecurring(Registry $params, string $contactId, array $fields): void
+    {
+        $nvl = array(array('name' => 'id', 'value' => self::cleanId($contactId)));
+        foreach ($fields as $name => $value) {
+            $nvl[] = array('name' => $name, 'value' => $value);
+        }
+        $this->call($params, 'set_entry', array(
+            'session'         => $this->login($params),
+            'module_name'     => 'Contacts',
+            'name_value_list' => $nvl,
+        ));
     }
 
     public function completeRedirectDonation(Registry $params, string $donationId, float $amount, string $donorName, string $frequency): array
@@ -580,6 +800,80 @@ class CrmFundHelper
         usort($rows, static fn($a, $b) => strcmp((string) ($b['expiration_date'] ?? ''), (string) ($a['expiration_date'] ?? '')));
 
         return $rows;
+    }
+
+    /**
+     * Donations for a contact, newest first, with fund_name resolved.
+     *
+     * @return array<int,array>
+     */
+    public function getDonations(Registry $params, string $contactId): array
+    {
+        $rows = $this->entryList(
+            $params,
+            'fr_Donations',
+            "fr_donations.contact_id = '" . self::cleanId($contactId) . "'",
+            array('id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id')
+        );
+        usort($rows, static function ($a, $b) {
+            return strcmp(
+                (string) ((string) ($b['date_received'] ?? '') !== '' ? $b['date_received'] : ($b['date_entered'] ?? '')),
+                (string) ((string) ($a['date_received'] ?? '') !== '' ? $a['date_received'] : ($a['date_entered'] ?? ''))
+            );
+        });
+
+        $fundIds = array();
+        foreach ($rows as $row) {
+            $fid = self::cleanId((string) ($row['fund_id'] ?? ''));
+            if ($fid !== '') {
+                $fundIds[$fid] = true;
+            }
+        }
+        $fundNames = $this->getFundNames($params, array_keys($fundIds));
+        foreach ($rows as &$row) {
+            $row['fund_name'] = $fundNames[self::cleanId((string) ($row['fund_id'] ?? ''))] ?? '';
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /** @return array<string,string> fund id => name */
+    private function getFundNames(Registry $params, array $ids): array
+    {
+        if ($ids === array()) {
+            return array();
+        }
+        $quoted = implode(',', array_map(static fn(string $id): string => "'" . self::cleanId($id) . "'", $ids));
+        $names  = array();
+        foreach ($this->entryList($params, 'fr_Funds', "fr_funds.id IN ($quoted)", array('id', 'name')) as $row) {
+            $names[(string) ($row['id'] ?? '')] = (string) ($row['name'] ?? '');
+        }
+
+        return $names;
+    }
+
+    /**
+     * Signed SuiteCRM tax-receipt download URL for the donor portal entry point,
+     * or '' when no portal secret is configured.
+     */
+    public function receiptUrl(Registry $params, string $contactId, int $year): string
+    {
+        $secret = trim((string) $params->get('portal_secret', ''));
+        if ($secret === '' || $contactId === '' || $year < 1990) {
+            return '';
+        }
+        $exp   = time() + 86400;
+        $token = hash_hmac('sha256', $contactId . '|' . $year . '|' . $exp, $secret);
+
+        return $this->getBaseUrl($params) . '/index.php?' . http_build_query(array(
+            'entryPoint' => 'frDonorPortal',
+            'task'       => 'receipt',
+            'cid'        => $contactId,
+            'year'       => $year,
+            'exp'        => $exp,
+            'token'      => $token,
+        ));
     }
 
     private function setMembershipStatus(Registry $params, string $membershipId, string $status, string $transactionId = '', string $description = ''): void

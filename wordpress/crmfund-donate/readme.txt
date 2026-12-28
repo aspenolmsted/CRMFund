@@ -3,7 +3,7 @@ Contributors: aspenolmsted
 Tags: donations, fundraising, suitecrm, stripe, paypal
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.3.1
+Stable tag: 1.7.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,8 +32,28 @@ their own terms and privacy policies:
 
 == Changelog ==
 
+= 1.7.0 =
+* PayPal recurring gifts via PayPal Billing Subscriptions. Donors approve
+  on PayPal's hosted page; the frPayPalWebhook SuiteCRM entry point records
+  each billed cycle. My Giving supports pause/resume/cancel for PayPal
+  subscriptions. Requires PayPal REST client ID/secret settings and the
+  frPayPalWebhook entry point configured in the PayPal developer dashboard.
+
+= 1.6.0 =
+* Real recurring gifts via Stripe subscriptions (monthly, quarterly,
+  yearly). Donors confirm the first invoice inline; the SuiteCRM webhook
+  records each billed cycle. My Giving gains pause/resume/cancel and a
+  Stripe billing-portal link for card updates. Requires the frDonorWebhook
+  entry point and crmfund_stripe_webhook_secret in SuiteCRM.
+
+= 1.5.0 =
+* New [crmfund_mygiving] shortcode: logged-in donors can view their giving
+  history and memberships and download annual tax receipts. Requires the
+  Donor Portal Secret setting to match SuiteCRM's crmfund_donor_secret
+  (or unique_key) for receipt downloads.
+
 = 1.3.1 =
 * Donation form and payment gateway support.
 
 == Translation ==
-Text domain: crmfund-donate. Template: languages/crmfund-donate.pot. Shortcode [crmfund_memberships] shows My Memberships.
+Text domain: crmfund-donate. Template: languages/crmfund-donate.pot. Shortcodes [crmfund_memberships] shows My Memberships and [crmfund_mygiving] shows My Giving (history, memberships, tax receipts).

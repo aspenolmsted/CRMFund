@@ -8,7 +8,7 @@ class Plugin
 {
     private const OPTION = 'crmfund_donate_settings';
 
-    private const SECRETS = ['suitecrm_password', 'stripe_secret_key', 'paypal_password', 'paypal_signature'];
+    private const SECRETS = ['suitecrm_password', 'stripe_secret_key', 'paypal_password', 'paypal_signature', 'paypal_secret', 'portal_secret'];
 
     public static function init(): void
     {
@@ -23,9 +23,15 @@ class Plugin
         add_action('admin_post_nopriv_crmfund_cb', [self::class, 'handleCallback']);
         add_action('admin_post_crmfund_cb', [self::class, 'handleCallback']);
         add_shortcode('crmfund_memberships', [self::class, 'membershipsShortcode']);
+        add_shortcode('crmfund_mygiving', [self::class, 'myGivingShortcode']);
         add_action('admin_post_crmfund_membership', [self::class, 'handleMembershipSubmit']);
         add_action('admin_post_crmfund_mcb', [self::class, 'handleMembershipCallback']);
         add_action('admin_post_nopriv_crmfund_mcb', [self::class, 'handleMembershipCallback']);
+        add_action('admin_post_crmfund_sub_auth', [self::class, 'handleSubscriptionAuth']);
+        add_action('admin_post_nopriv_crmfund_sub_auth', [self::class, 'handleSubscriptionAuth']);
+        add_action('admin_post_crmfund_sub_done', [self::class, 'handleSubscriptionDone']);
+        add_action('admin_post_nopriv_crmfund_sub_done', [self::class, 'handleSubscriptionDone']);
+        add_action('admin_post_crmfund_recurring', [self::class, 'handleRecurringAction']);
     }
 
     public static function dependencyNotice(): void
@@ -58,6 +64,9 @@ class Plugin
             'paypal_username'        => [__('PayPal API Username', 'crmfund-donate'), 'text'],
             'paypal_password'        => [__('PayPal API Password', 'crmfund-donate'), 'password'],
             'paypal_signature'       => [__('PayPal API Signature', 'crmfund-donate'), 'password'],
+            'paypal_client_id'       => [__('PayPal REST Client ID (for recurring gifts)', 'crmfund-donate'), 'text'],
+            'paypal_secret'          => [__('PayPal REST Secret (for recurring gifts)', 'crmfund-donate'), 'password'],
+            'portal_secret'          => [__('Donor Portal Secret', 'crmfund-donate'), 'password'],
         ];
     }
 
@@ -124,6 +133,10 @@ class Plugin
         ) . '</p>';
         echo '<p>' . wp_kses(
             __('Place <code>[crmfund_memberships]</code> on a page for logged-in members to view, renew or join a membership. The member\'s WordPress email is matched to a SuiteCRM contact; dues are recorded on the membership.', 'crmfund-donate'),
+            ['code' => []]
+        ) . '</p>';
+        echo '<p>' . wp_kses(
+            __('Place <code>[crmfund_mygiving]</code> on a page for logged-in donors to view their giving history, memberships and download tax receipts. Set the Donor Portal Secret to match SuiteCRM\'s <code>crmfund_donor_secret</code> (or <code>unique_key</code>) to enable receipt downloads.', 'crmfund-donate'),
             ['code' => []]
         ) . '</p>';
         echo '<form method="post" action="options.php">';
@@ -303,6 +316,7 @@ class Plugin
             'phone'                => $post('phone'),
             'tribute'              => $post('tribute'),
             'is_recurring'         => (int) $post('is_recurring'),
+            'recurring_frequency'  => $post('recurring_frequency'),
             'payment_method_token' => $post('payment_method_token'),
         ];
 
@@ -311,6 +325,28 @@ class Plugin
 
             return add_query_arg(['action' => 'crmfund_cb', 'cb' => $kind, 'p' => rawurlencode($packed['p']), 'sig' => $packed['sig']], admin_url('admin-post.php'));
         };
+
+        // PayPal subscription approval return/cancel URLs (correlated by donor
+        // email + the subscription_id PayPal appends to the return URL).
+        $freqKeyPost = strtolower($post('recurring_frequency'));
+        $freqLabel   = in_array($freqKeyPost, ['monthly', 'quarterly', 'yearly'], true)
+            ? ucfirst($freqKeyPost) . ' Recurring' : 'Recurring';
+        $subPacked   = self::pack([
+            'e'  => $post('email'),
+            'b'  => $back,
+            'i'  => $inst,
+            'n'  => trim($post('first_name') . ' ' . $post('last_name')),
+            'a'  => $amount,
+            'fq' => $freqLabel,
+        ]);
+        $payload['paypal_return_url'] = add_query_arg(
+            ['action' => 'crmfund_cb', 'cb' => 'sub_return', 'p' => rawurlencode($subPacked['p']), 'sig' => $subPacked['sig']],
+            admin_url('admin-post.php')
+        );
+        $payload['paypal_cancel_url'] = add_query_arg(
+            ['action' => 'crmfund_cb', 'cb' => 'sub_cancel', 'p' => rawurlencode($subPacked['p']), 'sig' => $subPacked['sig']],
+            admin_url('admin-post.php')
+        );
 
         try {
             $result = (new CrmFundClient())->submitDonation($params, $payload, $urls);
@@ -321,6 +357,25 @@ class Plugin
         if (!empty($result['redirect_url'])) {
             // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- The payment gateway returns an external hosted checkout URL.
             wp_redirect($result['redirect_url']);
+            exit;
+        }
+
+        // Recurring gift awaiting card confirmation (e.g. 3DS) — send the donor
+        // to the signed confirmation page which runs confirmCardPayment.
+        if (!empty($result['subscription_client_secret'])) {
+            $packed = self::pack([
+                'cs'  => (string) $result['subscription_client_secret'],
+                'sid' => (string) $result['subscription_id'],
+                'cid' => (string) ($result['contact_id'] ?? ''),
+                'b'   => $back,
+                'i'   => $inst,
+                'n'   => (string) ($result['donor'] ?? ''),
+                'a'   => (float) ($result['amount'] ?? 0),
+                'fn'  => (string) ($result['fund_name'] ?? ''),
+                'fq'  => (string) ($result['frequency'] ?? ''),
+            ]);
+            // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- Local admin-post URL.
+            wp_redirect(add_query_arg(['action' => 'crmfund_sub_auth', 'p' => rawurlencode($packed['p']), 'sig' => $packed['sig']], admin_url('admin-post.php')));
             exit;
         }
 
@@ -345,6 +400,12 @@ class Plugin
         $client     = new CrmFundClient();
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This gateway callback is authenticated by the signed payload above.
         $kind       = isset($_GET['cb']) && is_string($_GET['cb']) ? sanitize_key(wp_unslash($_GET['cb'])) : '';
+
+        // PayPal subscription approval return/cancel (no donation record yet).
+        if (in_array($kind, ['sub_return', 'sub_cancel'], true)) {
+            self::handleSubscriptionReturn($data, $kind);
+        }
+
         $doneKey    = 'crmfund_done_' . md5($donationId);
 
         // Reloading a callback URL must not re-run (and overwrite) a settled donation.
@@ -369,6 +430,45 @@ class Plugin
         }
 
         self::finish($back, $inst, ['confirmation' => $result]);
+    }
+
+    /** Handles the PayPal subscription approval redirect back to the site. */
+    private static function handleSubscriptionReturn(array $data, string $kind): void
+    {
+        $back  = wp_validate_redirect((string) ($data['b'] ?? ''), home_url('/'));
+        $inst  = (string) ($data['i'] ?? '');
+        $email = sanitize_email((string) ($data['e'] ?? ''));
+
+        // PayPal appends the subscription id to the return URL.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- External gateway return; the id is verified against the stored subscription.
+        $rawSub = isset($_GET['subscription_id']) && is_string($_GET['subscription_id']) ? wp_unslash($_GET['subscription_id']) : '';
+        if ($rawSub === '') {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- External gateway return.
+            $rawSub = isset($_GET['token']) && is_string($_GET['token']) ? wp_unslash($_GET['token']) : '';
+        }
+        $subId = preg_replace('/[^A-Za-z0-9\-]/', '', sanitize_text_field($rawSub));
+
+        $params = self::paramsFor([]);
+        $client = new CrmFundClient();
+
+        try {
+            if ($kind === 'sub_cancel' || $subId === '') {
+                if ($email !== '' && $subId !== '') {
+                    $client->cancelPayPalSubscriptionReturn($params, $email, $subId);
+                }
+                self::finish($back, $inst, ['error' => __('Recurring gift signup was cancelled.', 'crmfund-donate')]);
+            }
+
+            $result = $client->completePayPalSubscriptionReturn($params, $email, $subId, [
+                'donor'     => (string) ($data['n'] ?? ''),
+                'amount'    => (float) ($data['a'] ?? 0),
+                'frequency' => (string) ($data['fq'] ?? 'Recurring'),
+            ]);
+
+            self::finish($back, $inst, ['confirmation' => $result]);
+        } catch (\Throwable $e) {
+            self::finish($back, $inst, ['error' => $e->getMessage()]);
+        }
     }
 
     // ---- Memberships -------------------------------------------------------
@@ -536,5 +636,331 @@ class Plugin
         }
 
         self::finish($back, $inst, ['confirmation' => $result]);
+    }
+
+    // ---- Donor self-service ------------------------------------------------
+
+    /** Signed SuiteCRM receipt URL, or '' when no portal secret is configured. */
+    private static function receiptUrl(Params $params, string $contactId, int $year): string
+    {
+        $secret = trim((string) $params->get('portal_secret', ''));
+        if ($secret === '' || $contactId === '' || $year < 1990) {
+            return '';
+        }
+        $exp   = time() + DAY_IN_SECONDS;
+        $token = hash_hmac('sha256', $contactId . '|' . $year . '|' . $exp, $secret);
+        $base  = rtrim((string) $params->get('suitecrm_url', ''), '/');
+        if ($base === '') {
+            return '';
+        }
+
+        return add_query_arg([
+            'entryPoint' => 'frDonorPortal',
+            'task'       => 'receipt',
+            'cid'        => $contactId,
+            'year'       => $year,
+            'exp'        => $exp,
+            'token'      => $token,
+        ], $base . '/index.php');
+    }
+
+    public static function myGivingShortcode($atts): string
+    {
+        if (!defined('DONOTCACHEPAGE')) {
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Standard cache-plugin interoperability constant.
+            define('DONOTCACHEPAGE', true);
+        }
+
+        $params       = self::paramsFor([]);
+        $member       = self::currentMember();
+        $errorMessage = null;
+        $notice       = null;
+        $contactId    = null;
+        $donations    = [];
+        $memberships  = [];
+        $levels       = [];
+        $receiptYears = [];
+        $recurring    = [];
+        $billingPortalUrl = '';
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This read-only key selects a temporary result for display.
+        $key = isset($_GET['crmfund_r']) && is_string($_GET['crmfund_r']) ? preg_replace('/[^a-zA-Z0-9]/', '', sanitize_text_field(wp_unslash($_GET['crmfund_r']))) : '';
+        if ($key !== '') {
+            $stored = get_transient('crmfund_r_' . $key);
+            if (is_array($stored) && ($stored['inst'] ?? '') === 'mygiving') {
+                $errorMessage = $stored['error'] ?? null;
+                $notice       = $stored['notice'] ?? null;
+            }
+        }
+
+        if ($member !== null) {
+            try {
+                $client    = new CrmFundClient();
+                $contactId = $client->findContactId($params, $member['email']);
+                if ($contactId !== null) {
+                    $donations   = $client->getDonations($params, $contactId);
+                    $memberships = $client->getMemberships($params, $contactId);
+                    $levels      = $client->getLevels($params, false);
+                    $recurring   = $client->getRecurring($params, $contactId);
+
+                    $subStatus = (string) ($recurring['recurring_status'] ?? '');
+                    if ($subStatus !== '' && $subStatus !== 'Canceled'
+                        && (string) ($recurring['recurring_gateway'] ?? '') === 'stripe'
+                        && (string) ($recurring['gateway_customer_id'] ?? '') !== '') {
+                        $cacheKey = 'crmfund_bpu_' . md5($contactId);
+                        $billingPortalUrl = (string) get_transient($cacheKey);
+                        if ($billingPortalUrl === '') {
+                            try {
+                                $billingPortalUrl = (new \Alliance\Library\CrmPayments\PaymentGatewayService())
+                                    ->billingPortalUrl($params, (string) $recurring['gateway_customer_id'], get_permalink() ?: home_url('/'));
+                                if ($billingPortalUrl !== '') {
+                                    set_transient($cacheKey, $billingPortalUrl, HOUR_IN_SECONDS);
+                                }
+                            } catch (\Throwable $e) {
+                                // Portal link is optional.
+                            }
+                        }
+                    }
+
+                    foreach ($donations as $row) {
+                        if (($row['status'] ?? 'Completed') !== 'Completed' && ($row['status'] ?? '') !== '') {
+                            continue;
+                        }
+                        $giftDate = (string) ($row['date_received'] ?? '') !== '' ? (string) $row['date_received'] : (string) ($row['date_entered'] ?? '');
+                        $year     = (int) substr($giftDate, 0, 4);
+                        if ($year >= 1990 && !isset($receiptYears[$year])) {
+                            $receiptYears[$year] = self::receiptUrl($params, $contactId, $year);
+                        }
+                    }
+                    krsort($receiptYears);
+                }
+            } catch (\Throwable $e) {
+                $errorMessage = $e->getMessage();
+            }
+        }
+
+        $currency = (string) $params->get('currency', 'USD');
+        $symbol   = $currency === 'USD' ? '$' : $currency . ' ';
+        $back     = get_permalink() ?: home_url('/');
+
+        ob_start();
+        include CRMFUND_DONATE_PATH . 'tmpl/mygiving.php';
+
+        return (string) ob_get_clean();
+    }
+
+    // ---- Recurring gift subscription ---------------------------------------
+
+    /** Renders the Stripe confirmation page for a pending subscription. */
+    public static function handleSubscriptionAuth(): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- HMAC-signed payload authenticates the request.
+        $p = isset($_GET['p']) && is_string($_GET['p']) ? wp_unslash($_GET['p']) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- HMAC-signed payload authenticates the request.
+        $sig = isset($_GET['sig']) && is_string($_GET['sig']) ? wp_unslash($_GET['sig']) : '';
+        $data = self::unpack($p, $sig);
+        if ($data === null || empty($data['cs'])) {
+            wp_die(esc_html__('Invalid or expired gift link.', 'crmfund-donate'), 'CRMFund', ['response' => 400]);
+        }
+
+        $settings = self::settings();
+        $pk = trim((string) ($settings['stripe_publishable_key'] ?? ''));
+        if ($pk === '') {
+            wp_die(esc_html__('Stripe is not configured.', 'crmfund-donate'), 'CRMFund', ['response' => 500]);
+        }
+
+        $doneUrl = add_query_arg(['action' => 'crmfund_sub_done', 'p' => rawurlencode($p), 'sig' => $sig], admin_url('admin-post.php'));
+        $cs      = (string) $data['cs'];
+
+        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' . esc_html__('Confirming your gift', 'crmfund-donate') . '</title>'
+            . '<script src="https://js.stripe.com/v3/"></script></head><body style="font-family:sans-serif;text-align:center;padding:40px;">'
+            . '<p id="crmfund-sub-status">' . esc_html__('Confirming your recurring gift…', 'crmfund-donate') . '</p>'
+            . '<p><a id="crmfund-sub-retry" href="' . esc_url($doneUrl) . '" style="display:none;">' . esc_html__('Continue', 'crmfund-donate') . '</a></p>'
+            . '<script>'
+            . 'var stripe = Stripe(' . wp_json_encode($pk) . ');'
+            . 'stripe.confirmCardPayment(' . wp_json_encode($cs) . ').then(function(r){'
+            . '  if (r.error) {'
+            . '    document.getElementById("crmfund-sub-status").textContent = r.error.message;'
+            . '    document.getElementById("crmfund-sub-retry").style.display = "inline";'
+            . '  } else {'
+            . '    window.location.href = ' . wp_json_encode($doneUrl) . ';'
+            . '  }'
+            . '});'
+            . '</script></body></html>';
+        exit;
+    }
+
+    /** Marks the subscription Active on the contact after card confirmation. */
+    public static function handleSubscriptionDone(): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- HMAC-signed payload authenticates the request.
+        $p = isset($_GET['p']) && is_string($_GET['p']) ? wp_unslash($_GET['p']) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- HMAC-signed payload authenticates the request.
+        $sig = isset($_GET['sig']) && is_string($_GET['sig']) ? wp_unslash($_GET['sig']) : '';
+        $data = self::unpack($p, $sig);
+        if ($data === null) {
+            wp_die(esc_html__('Invalid or expired gift link.', 'crmfund-donate'), 'CRMFund', ['response' => 400]);
+        }
+
+        $back = wp_validate_redirect((string) ($data['b'] ?? ''), home_url('/'));
+        $inst = (string) ($data['i'] ?? '');
+        $cid  = CrmFundClient::cleanId((string) ($data['cid'] ?? ''));
+        $params = self::paramsFor([]);
+
+        if ($cid !== '') {
+            try {
+                (new CrmFundClient())->updateRecurring($params, $cid, [
+                    'recurring_status'    => 'Active',
+                    'recurring_end_date'  => '',
+                ]);
+            } catch (\Throwable $e) {
+                // Status sync is best-effort; the Stripe webhook keeps CRM state authoritative.
+            }
+        }
+
+        self::finish($back, $inst, ['confirmation' => [
+            'id'        => (string) ($data['sid'] ?? ''),
+            'fund_name' => (string) ($data['fn'] ?? ''),
+            'amount'    => (float) ($data['a'] ?? 0),
+            'donor'     => (string) ($data['n'] ?? ''),
+            'frequency' => (string) ($data['fq'] ?? ''),
+            'tx_ref'    => (string) ($data['sid'] ?? ''),
+            'recurring' => true,
+        ]]);
+    }
+
+    /** Donor self-service: cancel / pause / resume a recurring gift, or open the Stripe billing portal. */
+    public static function handleRecurringAction(): void
+    {
+        $back = wp_validate_redirect(wp_get_referer() ?: home_url('/'), home_url('/'));
+        $inst = 'mygiving';
+
+        if (!isset($_POST['_crmfund_nonce']) || !is_string($_POST['_crmfund_nonce'])
+            || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_crmfund_nonce'])), 'crmfund_recurring')) {
+            self::finish($back, $inst, ['error' => __('Invalid security token. Please refresh and try again.', 'crmfund-donate')]);
+        }
+
+        $member = self::currentMember();
+        if ($member === null) {
+            self::finish($back, $inst, ['error' => __('Please log in to manage your recurring gift.', 'crmfund-donate')]);
+        }
+
+        $post      = static fn(string $k): string => sanitize_text_field(wp_unslash((string) ($_POST[$k] ?? '')));
+        $contactId = CrmFundClient::cleanId($post('contact_id'));
+        $op        = sanitize_key($post('op'));
+        $params    = self::paramsFor([]);
+        $client    = new CrmFundClient();
+
+        try {
+            $ownedId = $client->findContactId($params, $member['email']);
+            if ($ownedId === null || $ownedId !== $contactId) {
+                throw new \RuntimeException(__('This recurring gift does not belong to your account.', 'crmfund-donate'));
+            }
+
+            $recurring = $client->getRecurring($params, $contactId);
+            $subId     = (string) ($recurring['gateway_subscription_id'] ?? '');
+            $gateway   = (string) ($recurring['recurring_gateway'] ?? '');
+            $status    = (string) ($recurring['recurring_status'] ?? '');
+            if (!in_array($gateway, ['stripe', 'paypal'], true) || $subId === '') {
+                throw new \RuntimeException(__('No manageable recurring gift was found for your account.', 'crmfund-donate'));
+            }
+
+            $gatewayService = new \Alliance\Library\CrmPayments\PaymentGatewayService();
+
+            // PayPal subscriptions: suspend/activate/cancel via the REST API.
+            // PayPal has no billing portal or cancel-at-period-end.
+            if ($gateway === 'paypal') {
+                if ($op === 'portal') {
+                    throw new \RuntimeException(__('To change your PayPal payment method, cancel this recurring gift and start a new one.', 'crmfund-donate'));
+                }
+                if ($op === 'cancel' && in_array($status, ['Active', 'Pending', 'Paused'], true)) {
+                    if ($status !== 'Pending') {
+                        $sub = $gatewayService->cancelPayPalSubscription($params, $subId);
+                        if (!empty($sub['error'])) {
+                            throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not cancel the recurring gift.', 'crmfund-donate')));
+                        }
+                    }
+                    $client->updateRecurring($params, $contactId, [
+                        'recurring_status'   => 'Canceled',
+                        'recurring_end_date' => gmdate('Y-m-d'),
+                    ]);
+                    self::finish($back, $inst, ['notice' => __('Your PayPal recurring gift has been cancelled.', 'crmfund-donate')]);
+                }
+                if ($op === 'pause' && $status === 'Active') {
+                    $sub = $gatewayService->suspendPayPalSubscription($params, $subId);
+                    if (!empty($sub['error'])) {
+                        throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not pause the recurring gift.', 'crmfund-donate')));
+                    }
+                    $client->updateRecurring($params, $contactId, ['recurring_status' => 'Paused']);
+                    self::finish($back, $inst, ['notice' => __('Your recurring gift is paused.', 'crmfund-donate')]);
+                }
+                if ($op === 'resume' && $status === 'Paused') {
+                    $sub = $gatewayService->activatePayPalSubscription($params, $subId);
+                    if (!empty($sub['error'])) {
+                        throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not resume the recurring gift.', 'crmfund-donate')));
+                    }
+                    $client->updateRecurring($params, $contactId, [
+                        'recurring_status'   => 'Active',
+                        'recurring_end_date' => '',
+                    ]);
+                    self::finish($back, $inst, ['notice' => __('Your recurring gift is active again.', 'crmfund-donate')]);
+                }
+                self::finish($back, $inst, ['error' => __('That action is not available for your recurring gift.', 'crmfund-donate')]);
+            }
+
+            if ($op === 'portal') {
+                $url = $gatewayService->billingPortalUrl($params, (string) ($recurring['gateway_customer_id'] ?? ''), $back);
+                if ($url === '') {
+                    throw new \RuntimeException(__('Could not open the billing portal. Please try again later.', 'crmfund-donate'));
+                }
+                // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External Stripe billing portal URL.
+                wp_redirect($url);
+                exit;
+            }
+
+            if ($op === 'cancel' && in_array($status, ['Active', 'Pending', 'Paused'], true)) {
+                $sub = $gatewayService->cancelSubscription($params, $subId);
+                if (!empty($sub['error'])) {
+                    throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not cancel the recurring gift.', 'crmfund-donate')));
+                }
+                $end = !empty($sub['cancel_at']) ? date('Y-m-d', (int) $sub['cancel_at'])
+                    : (!empty($sub['current_period_end']) ? date('Y-m-d', (int) $sub['current_period_end']) : '');
+                $client->updateRecurring($params, $contactId, [
+                    'recurring_status'   => 'Canceling',
+                    'recurring_end_date' => $end,
+                ]);
+                self::finish($back, $inst, ['notice' => __('Your recurring gift will end after the current billing period.', 'crmfund-donate')]);
+            }
+
+            if ($op === 'pause' && $status === 'Active') {
+                $sub = $gatewayService->setSubscriptionPaused($params, $subId, true);
+                if (!empty($sub['error'])) {
+                    throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not pause the recurring gift.', 'crmfund-donate')));
+                }
+                $client->updateRecurring($params, $contactId, ['recurring_status' => 'Paused']);
+                self::finish($back, $inst, ['notice' => __('Your recurring gift is paused.', 'crmfund-donate')]);
+            }
+
+            if ($op === 'resume' && in_array($status, ['Paused', 'Canceling'], true)) {
+                if ($status === 'Canceling') {
+                    // Undo cancel-at-period-end.
+                    $sub = $gatewayService->setCancelAtPeriodEnd($params, $subId, false);
+                } else {
+                    $sub = $gatewayService->setSubscriptionPaused($params, $subId, false);
+                }
+                if (!empty($sub['error'])) {
+                    throw new \RuntimeException((string) ($sub['error']['message'] ?? __('Could not resume the recurring gift.', 'crmfund-donate')));
+                }
+                $client->updateRecurring($params, $contactId, [
+                    'recurring_status'   => 'Active',
+                    'recurring_end_date' => '',
+                ]);
+                self::finish($back, $inst, ['notice' => __('Your recurring gift is active again.', 'crmfund-donate')]);
+            }
+
+            self::finish($back, $inst, ['error' => __('That action is not available for your recurring gift.', 'crmfund-donate')]);
+        } catch (\Throwable $e) {
+            self::finish($back, $inst, ['error' => $e->getMessage()]);
+        }
     }
 }

@@ -7,7 +7,7 @@
     <creationDate>2026-11-28</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.4.1</version>
+    <version>1.7.0</version>
     <description>MOD_CRMFUND_DONATE_DESCRIPTION</description>
     <namespace path="src">Alliance\Module\CrmfundDonate</namespace>
 
@@ -31,6 +31,7 @@
                 >
                     <option value="donate">MOD_CRMFUND_MODE_DONATE</option>
                     <option value="memberships">MOD_CRMFUND_MODE_MEMBERSHIPS</option>
+                    <option value="mygiving">MOD_CRMFUND_MODE_MYGIVING</option>
                 </field>
                 <field
                     name="suitecrm_url"
@@ -78,6 +79,12 @@
                     type="text"
                     label="MOD_CRMFUND_PRESETS"
                     default="25,50,100,250,500"
+                />
+                <field
+                    name="portal_secret"
+                    type="password"
+                    label="MOD_CRMFUND_PORTAL_SECRET"
+                    description="MOD_CRMFUND_PORTAL_SECRET_DESC"
                 />
             </fieldset>
 
@@ -138,6 +145,20 @@
                     name="paypal_signature"
                     type="password"
                     label="MOD_CRMFUND_PAYPAL_SIGNATURE"
+                    showon="payment_gateway:paypal_express"
+                />
+                <field
+                    name="paypal_client_id"
+                    type="text"
+                    label="MOD_CRMFUND_PAYPAL_CLIENT_ID"
+                    description="MOD_CRMFUND_PAYPAL_CLIENT_ID_DESC"
+                    showon="payment_gateway:paypal_express"
+                />
+                <field
+                    name="paypal_secret"
+                    type="password"
+                    label="MOD_CRMFUND_PAYPAL_SECRET"
+                    description="MOD_CRMFUND_PAYPAL_SECRET_DESC"
                     showon="payment_gateway:paypal_express"
                 />
             </fieldset>

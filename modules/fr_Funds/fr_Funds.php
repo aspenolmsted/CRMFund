@@ -29,6 +29,9 @@ class fr_Funds extends Basic
     public $gl_account_number;
     public $is_restricted;
     public $fund_status;
+    public $is_tax_deductible;
+    public $tax_deductible_percent;
+    public $tax_benefit_amount;
     public $target_amount;
     public $total_received;
     public $currency_id;

@@ -70,9 +70,19 @@ $id = $inst;
 
         <div style="margin-bottom:14px;">
             <label style="cursor:pointer;font-size:14px;">
-                <input type="checkbox" name="is_recurring" value="1" style="margin-right:6px;" />
-                <?php esc_html_e('Make this a recurring monthly gift', 'crmfund-donate'); ?>
+                <input type="checkbox" name="is_recurring" id="is_recurring_<?php echo esc_attr($id); ?>" value="1" style="margin-right:6px;"
+                       onchange="document.getElementById('recurring_frequency_<?php echo esc_attr($id); ?>').disabled = !this.checked;" />
+                <?php esc_html_e('Make this a recurring gift', 'crmfund-donate'); ?>
             </label>
+            <select name="recurring_frequency" id="recurring_frequency_<?php echo esc_attr($id); ?>" disabled
+                    style="margin-left:8px;padding:6px;font-size:14px;">
+                <option value="monthly"><?php esc_html_e('Monthly', 'crmfund-donate'); ?></option>
+                <option value="quarterly"><?php esc_html_e('Quarterly', 'crmfund-donate'); ?></option>
+                <option value="yearly"><?php esc_html_e('Yearly', 'crmfund-donate'); ?></option>
+            </select>
+            <div style="font-size:12px;color:#64748b;margin-top:4px;">
+                <?php esc_html_e('Recurring gifts are billed automatically each period. You can pause or cancel anytime from My Giving.', 'crmfund-donate'); ?>
+            </div>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">

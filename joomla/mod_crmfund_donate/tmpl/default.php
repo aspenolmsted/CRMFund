@@ -30,7 +30,14 @@ if ($params->get('mode', 'donate') === 'memberships') {
 
     return;
 }
+
+if ($params->get('mode', 'donate') === 'mygiving') {
+    require __DIR__ . '/mygiving.php';
+
+    return;
+}
 ?>
+<?php if (empty($subscriptionAuth)) : ?>
 <div class="mod-crmfund-donate" style="max-width: 560px; margin: 0 auto; padding: 22px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);">
     <h3 style="margin-top: 0; margin-bottom: 6px; color: #0f172a;">
         <?php echo htmlspecialchars($fundName, ENT_QUOTES, 'UTF-8'); ?>
@@ -98,9 +105,19 @@ if ($params->get('mode', 'donate') === 'memberships') {
 
         <div style="margin-bottom: 14px;">
             <label style="cursor: pointer; font-size: 14px;">
-                <input type="checkbox" name="is_recurring" value="1" style="margin-right: 6px;" />
+                <input type="checkbox" name="is_recurring" id="is_recurring_<?php echo $modId; ?>" value="1" style="margin-right: 6px;"
+                       onchange="document.getElementById('recurring_frequency_<?php echo $modId; ?>').disabled = !this.checked;" />
                 <?php echo Text::_('MOD_CRMFUND_RECURRING'); ?>
             </label>
+            <select name="recurring_frequency" id="recurring_frequency_<?php echo $modId; ?>" class="form-control" disabled
+                    style="display: inline-block; width: auto; margin-left: 8px; padding: 6px; font-size: 14px;">
+                <option value="monthly"><?php echo Text::_('MOD_CRMFUND_FREQ_MONTHLY_OPT'); ?></option>
+                <option value="quarterly"><?php echo Text::_('MOD_CRMFUND_FREQ_QUARTERLY'); ?></option>
+                <option value="yearly"><?php echo Text::_('MOD_CRMFUND_FREQ_YEARLY'); ?></option>
+            </select>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">
+                <?php echo Text::_('MOD_CRMFUND_RECURRING_NOTE'); ?>
+            </div>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
@@ -151,8 +168,30 @@ if ($params->get('mode', 'donate') === 'memberships') {
         </button>
     </form>
 </div>
+<?php endif; ?>
 
-<?php if ($gateway === 'stripe' && $stripePk !== '') : ?>
+<?php if (!empty($subscriptionAuth) && !empty($subscriptionAuth['subscription_client_secret'])) : ?>
+<div class="mod-crmfund-donate" style="max-width: 560px; margin: 0 auto; padding: 22px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px;">
+    <p id="crmfund-sub-status" style="text-align:center;"><?php echo Text::_('MOD_CRMFUND_CONFIRMING_RECURRING'); ?></p>
+    <p style="text-align:center;"><a id="crmfund-sub-retry" href="?crmfund_sub_done=1&crmfund_mod=<?php echo $modId; ?>" style="display:none;"><?php echo Text::_('MOD_CRMFUND_CONTINUE'); ?></a></p>
+</div>
+<script src="https://js.stripe.com/v3/"></script>
+<script>
+(function() {
+    var stripe = Stripe(<?php echo json_encode($stripePk); ?>);
+    stripe.confirmCardPayment(<?php echo json_encode((string) $subscriptionAuth['subscription_client_secret']); ?>).then(function(r) {
+        if (r.error) {
+            document.getElementById('crmfund-sub-status').textContent = r.error.message;
+            document.getElementById('crmfund-sub-retry').style.display = 'inline';
+        } else {
+            window.location.href = '?crmfund_sub_done=1&crmfund_mod=<?php echo $modId; ?>';
+        }
+    });
+})();
+</script>
+<?php endif; ?>
+
+<?php if (empty($subscriptionAuth) && $gateway === 'stripe' && $stripePk !== '') : ?>
 <script src="https://js.stripe.com/v3/"></script>
 <script>
 (function() {

@@ -287,9 +287,20 @@ class CrmFundClient
         $title     = $fundName . ' - ' . $first . ' ' . $last . ' ($' . number_format($amount, 2) . ')';
         $tribute   = trim((string) ($payload['tribute'] ?? ''));
         $recurring = !empty($payload['is_recurring']);
-        $freq      = $recurring ? 'Monthly Recurring' : 'One-Time';
+        $freqKey   = strtolower(trim((string) ($payload['recurring_frequency'] ?? 'monthly')));
+        if (!in_array($freqKey, ['monthly', 'quarterly', 'yearly'], true)) {
+            $freqKey = 'monthly';
+        }
+        $freq      = $recurring ? ucfirst($freqKey) . ' Recurring' : 'One-Time';
         $baseDesc  = 'Frequency: ' . $freq . ($tribute !== '' ? "\nTribute/Note: " . $tribute : '');
         $donor     = $first . ' ' . $last;
+
+        // Gateway-managed recurring gift: Stripe creates a Subscription the
+        // donor confirms inline; PayPal redirects to its hosted approval page.
+        // The webhook records each billed cycle as a gift.
+        if ($recurring && in_array($driver, ['stripe', 'paypal_express'], true)) {
+            return $this->submitSubscription($params, $payload, $contact, $amount, $title, $fundId, $freqKey, $freq, $email, $driver);
+        }
 
         $fields = [
             ['name' => 'name', 'value' => $title],
@@ -301,6 +312,9 @@ class CrmFundClient
             ['name' => 'tribute', 'value' => $tribute],
             ['name' => 'description', 'value' => $baseDesc],
         ];
+        if ($recurring) {
+            $fields[] = ['name' => 'recurring_frequency', 'value' => ucfirst($freqKey)];
+        }
         if ($fundId !== '') {
             $fields[] = ['name' => 'fund_id', 'value' => $fundId];
         }
@@ -357,6 +371,207 @@ class CrmFundClient
 
         // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
         throw new \RuntimeException(sprintf(__('Payment failed: %s', 'crmfund-donate'), $pay->message));
+    }
+
+    /**
+     * Creates a Stripe subscription for a recurring gift and records the
+     * subscription state on the donor's Contacts record. Returns result keys
+     * including subscription_client_secret when the donor must confirm the
+     * first invoice (3DS etc.).
+     */
+    private function submitSubscription(Params $params, array $payload, string $contactId, float $amount, string $title, string $fundId, string $freqKey, string $freq, string $email, string $driver = 'stripe'): array
+    {
+        $token = trim((string) ($payload['payment_method_token'] ?? ''));
+
+        if ($driver === 'paypal_express') {
+            return $this->submitPayPalSubscription($params, $payload, $contactId, $amount, $title, $fundId, $freqKey, $freq, $email);
+        }
+
+        $pay = (new PaymentGatewayService())->createSubscription($params, [
+            'amount'               => $amount,
+            'currency'             => (string) $params->get('currency', 'USD'),
+            'description'          => $title,
+            'reference_id'         => $contactId,
+            'payment_method_token' => $token,
+            'frequency'            => $freqKey,
+            'customer_email'       => $email,
+        ]);
+
+        if ($pay->subscriptionId === '' || (!$pay->isSuccessful && $pay->clientSecret === '')) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
+            throw new \RuntimeException(sprintf(__('Could not start the recurring gift: %s', 'crmfund-donate'), $pay->message));
+        }
+
+        $status = $pay->isSuccessful ? 'Active' : 'Pending';
+        $this->updateRecurring($params, $contactId, [
+            'recurring_status'         => $status,
+            'recurring_frequency'      => ucfirst($freqKey),
+            'recurring_amount'         => $amount,
+            'recurring_fund_id'        => $fundId,
+            'recurring_gateway'        => 'stripe',
+            'gateway_subscription_id'  => $pay->subscriptionId,
+            'gateway_customer_id'      => $pay->customerId,
+            'recurring_started'        => gmdate('Y-m-d'),
+            'recurring_end_date'       => '',
+        ]);
+
+        $first = trim((string) ($payload['first_name'] ?? ''));
+        $last  = trim((string) ($payload['last_name'] ?? ''));
+
+        $result = [
+            'id'                       => $pay->subscriptionId,
+            'contact_id'               => $contactId,
+            'fund_name'                => $this->fundName($params),
+            'amount'                   => $amount,
+            'donor'                    => trim($first . ' ' . $last),
+            'frequency'                => $freq,
+            'tx_ref'                   => $pay->subscriptionId,
+            'subscription_id'          => $pay->subscriptionId,
+            'subscription_client_secret' => $pay->clientSecret,
+            'redirect_url'             => '',
+        ];
+
+        return $result;
+    }
+
+    /**
+     * Creates a PayPal Billing Subscription for a recurring gift, records the
+     * pending state on the donor's Contacts record, and returns the hosted
+     * approval URL for the donor to complete on paypal.com.
+     */
+    private function submitPayPalSubscription(Params $params, array $payload, string $contactId, float $amount, string $title, string $fundId, string $freqKey, string $freq, string $email): array
+    {
+        $pay = (new PaymentGatewayService())->createPayPalSubscription($params, [
+            'amount'         => $amount,
+            'currency'       => (string) $params->get('currency', 'USD'),
+            'description'    => $title,
+            'reference_id'   => $contactId,
+            'customer_email' => $email,
+            'frequency'      => $freqKey,
+            'brand_name'     => (string) $params->get('fund_display_name', 'Recurring Gift'),
+            'return_url'     => (string) ($payload['paypal_return_url'] ?? ''),
+            'cancel_url'     => (string) ($payload['paypal_cancel_url'] ?? ''),
+        ]);
+
+        if ($pay->subscriptionId === '' || $pay->redirectUrl === '') {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
+            throw new \RuntimeException(sprintf(__('Could not start the recurring gift: %s', 'crmfund-donate'), $pay->message));
+        }
+
+        $this->updateRecurring($params, $contactId, [
+            'recurring_status'         => 'Pending',
+            'recurring_frequency'      => ucfirst($freqKey),
+            'recurring_amount'         => $amount,
+            'recurring_fund_id'        => $fundId,
+            'recurring_gateway'        => 'paypal',
+            'gateway_subscription_id'  => $pay->subscriptionId,
+            'gateway_customer_id'      => '',
+            'recurring_started'        => gmdate('Y-m-d'),
+            'recurring_end_date'       => '',
+        ]);
+
+        $first = trim((string) ($payload['first_name'] ?? ''));
+        $last  = trim((string) ($payload['last_name'] ?? ''));
+
+        return [
+            'id'             => $pay->subscriptionId,
+            'contact_id'     => $contactId,
+            'fund_name'      => $this->fundName($params),
+            'amount'         => $amount,
+            'donor'          => trim($first . ' ' . $last),
+            'frequency'      => $freq,
+            'tx_ref'         => $pay->subscriptionId,
+            'subscription_id' => $pay->subscriptionId,
+            'redirect_url'   => $pay->redirectUrl,
+        ];
+    }
+
+    /**
+     * Confirms a PayPal subscription after the donor returns from the hosted
+     * approval page. Verifies the subscription id stored on the contact and
+     * that PayPal reports it ACTIVE, then marks the recurring gift Active.
+     */
+    public function completePayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId, array $meta): array
+    {
+        $contactId = $this->findContactId($params, $email);
+        if ($contactId === null) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
+            throw new \RuntimeException(__('We could not find a donor record matching your account email.', 'crmfund-donate'));
+        }
+
+        $recurring = $this->getRecurring($params, $contactId);
+        $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
+        if ($stored === '' || $stored !== $subscriptionId) {
+            throw new \RuntimeException(__('This recurring gift could not be verified. Please contact us if you were charged.', 'crmfund-donate'));
+        }
+
+        $sub    = (new PaymentGatewayService())->getPayPalSubscription($params, $subscriptionId);
+        $status = (string) ($sub['status'] ?? '');
+        if ($status !== 'ACTIVE') {
+            throw new \RuntimeException(sprintf(
+                /* translators: %s: PayPal subscription status */
+                __('Your PayPal recurring gift is not active yet (status: %s). If you completed approval, it will activate shortly.', 'crmfund-donate'),
+                $status !== '' ? $status : 'unknown'
+            ));
+        }
+
+        $this->updateRecurring($params, $contactId, [
+            'recurring_status'   => 'Active',
+            'recurring_end_date' => '',
+        ]);
+
+        return [
+            'id'         => $subscriptionId,
+            'fund_name'  => $this->fundName($params),
+            'amount'     => (float) ($meta['amount'] ?? 0),
+            'donor'      => (string) ($meta['donor'] ?? ''),
+            'frequency'  => (string) ($meta['frequency'] ?? 'Recurring'),
+            'tx_ref'     => $subscriptionId,
+            'recurring'  => true,
+        ];
+    }
+
+    /** Marks an unapproved PayPal subscription as canceled after the donor abandons approval. */
+    public function cancelPayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId): void
+    {
+        $contactId = $this->findContactId($params, $email);
+        if ($contactId === null) {
+            return;
+        }
+
+        $recurring = $this->getRecurring($params, $contactId);
+        if ((string) ($recurring['gateway_subscription_id'] ?? '') !== $subscriptionId) {
+            return;
+        }
+
+        $this->updateRecurring($params, $contactId, [
+            'recurring_status'   => 'Canceled',
+            'recurring_end_date' => gmdate('Y-m-d'),
+        ]);
+    }
+
+    /** Recurring-gift fields stored on the donor's Contacts record. */
+    public function getRecurring(Params $params, string $contactId): array
+    {
+        return $this->getEntry($params, 'Contacts', $contactId, [
+            'id', 'recurring_status', 'recurring_frequency', 'recurring_amount',
+            'recurring_fund_id', 'recurring_gateway', 'gateway_subscription_id',
+            'gateway_customer_id', 'recurring_started', 'recurring_end_date',
+        ]);
+    }
+
+    /** Writes recurring-gift fields onto a Contacts record. */
+    public function updateRecurring(Params $params, string $contactId, array $fields): void
+    {
+        $nvl = [['name' => 'id', 'value' => self::cleanId($contactId)]];
+        foreach ($fields as $name => $value) {
+            $nvl[] = ['name' => $name, 'value' => $value];
+        }
+        $this->call($params, 'set_entry', [
+            'session'         => $this->login($params),
+            'module_name'     => 'Contacts',
+            'name_value_list' => $nvl,
+        ]);
     }
 
     public function completeRedirectDonation(Params $params, string $donationId, float $amount, string $donor, string $freq): array
@@ -479,6 +694,54 @@ class CrmFundClient
         usort($rows, static fn($a, $b) => strcmp((string) ($b['expiration_date'] ?? ''), (string) ($a['expiration_date'] ?? '')));
 
         return $rows;
+    }
+
+    /**
+     * Donations for a contact, newest first, with fund_name resolved.
+     *
+     * @return array<int,array>
+     */
+    public function getDonations(Params $params, string $contactId): array
+    {
+        $rows = $this->entryList(
+            $params,
+            'fr_Donations',
+            "fr_donations.contact_id = '" . self::cleanId($contactId) . "'",
+            ['id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id']
+        );
+        usort($rows, static function ($a, $b) {
+            return strcmp((string) ($b['date_received'] ?: ($b['date_entered'] ?? '')), (string) ($a['date_received'] ?: ($a['date_entered'] ?? '')));
+        });
+
+        $fundIds = [];
+        foreach ($rows as $row) {
+            $fid = self::cleanId((string) ($row['fund_id'] ?? ''));
+            if ($fid !== '') {
+                $fundIds[$fid] = true;
+            }
+        }
+        $fundNames = $this->getFundNames($params, array_keys($fundIds));
+        foreach ($rows as &$row) {
+            $row['fund_name'] = $fundNames[self::cleanId((string) ($row['fund_id'] ?? ''))] ?? '';
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /** @return array<string,string> fund id => name */
+    private function getFundNames(Params $params, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $quoted = implode(',', array_map(static fn(string $id): string => "'" . self::cleanId($id) . "'", $ids));
+        $names  = [];
+        foreach ($this->entryList($params, 'fr_Funds', "fr_funds.id IN ($quoted)", ['id', 'name']) as $row) {
+            $names[(string) ($row['id'] ?? '')] = (string) ($row['name'] ?? '');
+        }
+
+        return $names;
     }
 
     private function setMembershipStatus(Params $params, string $membershipId, string $status, string $transactionId = '', string $description = ''): void

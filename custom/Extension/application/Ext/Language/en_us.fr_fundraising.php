@@ -65,6 +65,23 @@ $app_list_strings['fr_donation_status_list'] = [
     'Voided' => 'Voided',
 ];
 
+// Recurring gift frequency (fr_Donations + Contacts)
+$app_list_strings['fr_recurring_frequency_list'] = [
+    'Monthly' => 'Monthly',
+    'Quarterly' => 'Quarterly',
+    'Yearly' => 'Yearly',
+];
+
+// Contacts: recurring subscription status
+$app_list_strings['fr_recurring_status_list'] = [
+    '' => '',
+    'Pending' => 'Pending Confirmation',
+    'Active' => 'Active',
+    'Paused' => 'Paused',
+    'Canceling' => 'Canceling',
+    'Canceled' => 'Canceled',
+];
+
 // fr_Donations: Gift Type Dropdown
 $app_list_strings['fr_gift_type_list'] = [
     'One-Time' => 'One-Time',

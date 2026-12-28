@@ -20,6 +20,13 @@ $viewdefs['fr_Funds']['EditView'] = [
                 'is_restricted',
             ],
             [
+                'is_tax_deductible',
+                'tax_deductible_percent',
+            ],
+            [
+                'tax_benefit_amount',
+            ],
+            [
                 'fund_status',
                 'assigned_user_name',
             ],
