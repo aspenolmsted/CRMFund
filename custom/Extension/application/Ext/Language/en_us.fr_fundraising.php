@@ -116,3 +116,4 @@ $app_list_strings['fr_org_type_list'] = [
 $app_list_strings['pdf_template_type_dom']['fr_Donations'] = 'Donation Acknowledgements';
 $app_list_strings['pdf_template_type_dom']['fr_Pledges'] = 'Pledge Acknowledgements';
 $app_list_strings['pdf_template_type_dom']['fr_Memberships'] = 'Membership Renewals';
+$app_list_strings['pdf_template_type_dom']['fr_TaxReceipts'] = 'Tax Receipts';

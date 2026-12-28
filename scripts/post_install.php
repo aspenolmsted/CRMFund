@@ -14,6 +14,7 @@ if (!function_exists('post_install')) {
 
         echo CRMFundMenuInstaller::install() . PHP_EOL;
         fr_install_pdf_templates($db);
+        fr_install_tax_receipt_button();
         $result = CRMFundReportInstaller::install();
         echo $result['message'] . PHP_EOL;
 
@@ -72,6 +73,17 @@ function fr_install_pdf_templates($db)
                 . '<p>Your membership ($fr_memberships_name) is $fr_memberships_status and expires on $fr_memberships_expiration_date. '
                 . 'Please renew to keep your membership benefits.</p><p>Thank you for your continued support.</p>',
         ],
+        'fr_TaxReceipts' => [
+            'name' => 'Tax Receipt',
+            'body' => '<p>{DATE F j, Y}</p><p>Dear $contacts_first_name $contacts_last_name,</p>'
+                . '<p>This letter acknowledges your charitable contributions to {ORGANIZATION_NAME} '
+                . 'received during the {TAX_YEAR} tax year.</p>'
+                . '{DONATIONS_TABLE}'
+                . '<p>Total contributions: {TOTAL_AMOUNT}<br />'
+                . 'Total tax-deductible amount: {TOTAL_TAX_DEDUCTIBLE}</p>'
+                . '<p>No goods or services were provided in exchange for these contributions unless otherwise noted.</p>'
+                . '<p>With gratitude,</p>',
+        ],
     ];
 
     foreach ($templates as $module => $def) {
@@ -85,6 +97,48 @@ function fr_install_pdf_templates($db)
         $tpl->active = 1;
         $tpl->description = $def['body'];
         $tpl->save();
+    }
+}
+}
+
+if (!function_exists('fr_install_tax_receipt_button')) {
+/**
+ * Adds the "Tax Receipts" button to the Contacts detail view.
+ * SuiteCRM has no DetailViewDefs extension type, so the button is merged into
+ * custom/modules/Contacts/metadata/detailviewdefs.php directly. Existing
+ * Studio customizations are preserved: the button entry is appended if the
+ * file already exists, or a file layering on the core defs is created.
+ */
+function fr_install_tax_receipt_button()
+{
+    $file = 'custom/modules/Contacts/metadata/detailviewdefs.php';
+    $button = "\n\$viewdefs['Contacts']['DetailView']['templateMeta']['form']['buttons']['FR_TAX_RECEIPTS'] = [\n"
+        . "    'customCode' => '<a class=\"button\" href=\"index.php?entryPoint=frTaxReceipt&contact_id={\$fields.id.value}&task=form\">{\$MOD.LBL_TAX_RECEIPTS}</a>',\n"
+        . "];\n";
+
+    if (is_file($file)) {
+        $contents = (string) file_get_contents($file);
+        if (strpos($contents, 'FR_TAX_RECEIPTS') !== false) {
+            return;
+        }
+        if (file_put_contents($file, $button, FILE_APPEND | LOCK_EX) === false) {
+            echo 'CRMFund: unable to add the Tax Receipts button to the Contacts detail view; add it manually.' . PHP_EOL;
+        }
+        return;
+    }
+
+    $directory = dirname($file);
+    if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+        echo 'CRMFund: unable to create the Contacts metadata directory for the Tax Receipts button.' . PHP_EOL;
+        return;
+    }
+
+    $contents = "<?php\n\n"
+        . "// CRMFund: adds the \"Tax Receipts\" button to the Contacts detail view.\n"
+        . "require_once 'modules/Contacts/metadata/detailviewdefs.php';\n"
+        . $button;
+    if (file_put_contents($file, $contents, LOCK_EX) === false) {
+        echo 'CRMFund: unable to write the Contacts detail view Tax Receipts button.' . PHP_EOL;
     }
 }
 }

@@ -14,3 +14,4 @@ $mod_strings['LBL_LARGEST_GIFT'] = 'Largest Gift';
 $mod_strings['LBL_LAST_GIFT_DATE'] = 'Last Gift Date';
 $mod_strings['LBL_TAX_RECEIPT_PREF'] = 'Tax Receipt Preference';
 $mod_strings['LBL_ANONYMOUS_DONOR'] = 'Anonymous Donor';
+$mod_strings['LBL_TAX_RECEIPTS'] = 'Tax Receipts';

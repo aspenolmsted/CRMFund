@@ -105,6 +105,17 @@ Donations, Pledges and Memberships support **Print as PDF** and **Email PDF** bu
 - Variables follow the AOS pattern, e.g. `$fr_donations_amount`, `$fr_pledges_total_commitment`, `$fr_memberships_expiration_date`, plus `$contacts_first_name` / `$accounts_name` for the donor.
 - If a module has one active template it is used directly; otherwise a chooser is shown. Email PDF opens a draft addressed to the contact with the PDF attached.
 
+## Tax Receipts
+
+Contacts have a **Tax Receipts** button on the detail view that generates a consolidated annual tax receipt from the contact's completed donations.
+
+- Create templates under **PDF Templates** with Type *Tax Receipts*; a starter template is created on install.
+- In addition to the usual `$contacts_*` variables, templates support receipt tokens: `{TAX_YEAR}`, `{DONATION_COUNT}`, `{TOTAL_AMOUNT}`, `{TOTAL_TAX_DEDUCTIBLE}`, `{DONOR_NAME}`, `{ORGANIZATION_NAME}`, `{DONATIONS_TABLE}` (a formatted table of the year's gifts), and `{DATE F j, Y}` dates.
+- The chooser offers a tax year, template, and delivery: download, open in browser, or email (which opens a draft addressed to the donor with the PDF attached).
+- Every generated receipt is saved as a **Document** linked to the contact, so receipts can be re-downloaded or audited later.
+- Only donations with status *Completed* for that contact in the selected calendar year are included.
+- Run **Admin → Repair → Quick Repair and Rebuild** after installing or upgrading so the entry point, language strings, and PDF template type register. The post-install script also merges the button into `custom/modules/Contacts/metadata/detailviewdefs.php`; if you have Studio customizations on that view, merge the `FR_TAX_RECEIPTS` button entry manually.
+
 ## SuiteCRM Navigation and CRMBI Reports
 
 The post-install hook groups Funds, Pledges, Donations, Membership Levels, and Memberships under the **CRMFund** module filter, removing those tabs from any existing filters to avoid duplicate navigation. Existing installations that previously registered the CRMFund runtime hook remain compatible after an upgrade.
