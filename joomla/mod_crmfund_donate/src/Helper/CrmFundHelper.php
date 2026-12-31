@@ -23,7 +23,7 @@ class CrmFundHelper
     private const PAYMENT_METHOD  = 'Credit Card';
     private const SESSION_CACHE_TTL = 3600;
     private const PUBLIC_CACHE_TTL = 120;
-    private const READ_METHODS = array('get_entry_list', 'get_entry', 'search_by_module');
+    private const READ_METHODS = array('get_entry_list', 'get_entry', 'get_entries', 'search_by_module');
 
     private ?string $sessionId = null;
     private bool $sessionFromCache = false;
@@ -64,7 +64,11 @@ class CrmFundHelper
         ));
 
         if ($response->code !== 200) {
-            throw new \RuntimeException('SuiteCRM API HTTP error ' . $response->code . ' at ' . $endpoint);
+            $snippet = trim((string) preg_replace('/\s+/', ' ', (string) $response->body));
+            if (strlen($snippet) > 300) {
+                $snippet = substr($snippet, 0, 300) . '…';
+            }
+            throw new \RuntimeException('SuiteCRM API HTTP error ' . $response->code . ' at ' . $endpoint . ($snippet !== '' ? ' — ' . $snippet : ''));
         }
 
         $decoded = json_decode((string) $response->body, true);
@@ -585,10 +589,20 @@ class CrmFundHelper
             throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_EXPIRED'));
         }
 
-        $recurring = $this->getRecurring($params, $contactId);
-        $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
-        if ($stored === '' || $stored !== $subscriptionId) {
-            throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_MISMATCH'));
+        // The pending signup in the session holds the subscription id we
+        // created; the returning subscription_id must match it. Older pending
+        // payloads without it fall back to the id stored on the contact.
+        $expected = (string) ($pending['subscription_id'] ?? '');
+        if ($expected !== '') {
+            if ($expected !== $subscriptionId) {
+                throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_MISMATCH'));
+            }
+        } else {
+            $recurring = $this->getRecurring($params, $contactId);
+            $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
+            if ($stored === '' || $stored !== $subscriptionId) {
+                throw new \RuntimeException(Text::_('MOD_CRMFUND_ERR_SUBSCRIPTION_MISMATCH'));
+            }
         }
 
         $sub    = (new PaymentGatewayService())->getPayPalSubscription($params, $subscriptionId);
@@ -598,8 +612,10 @@ class CrmFundHelper
         }
 
         $this->updateRecurring($params, $contactId, array(
-            'recurring_status'   => 'Active',
-            'recurring_end_date' => '',
+            'recurring_status'        => 'Active',
+            'recurring_gateway'       => 'paypal',
+            'gateway_subscription_id' => $subscriptionId,
+            'recurring_end_date'      => '',
         ));
 
         return array(
@@ -709,21 +725,9 @@ class CrmFundHelper
         return preg_replace('/[^a-zA-Z0-9\-]/', '', $id);
     }
 
-    private function entryList(Registry $params, string $module, string $query, array $fields): array
+    /** @return array<int,array> */
+    private function parseEntryRows(array $res): array
     {
-        $res = $this->call($params, 'get_entry_list', array(
-            'session'                   => $this->login($params),
-            'module_name'               => $module,
-            'query'                     => $query,
-            'order_by'                  => '',
-            'offset'                    => 0,
-            'select_fields'             => $fields,
-            'link_name_to_fields_array' => array(),
-            'max_results'               => 200,
-            'deleted'                   => 0,
-            'favorites'                 => false,
-        ));
-
         $rows = array();
         foreach ($res['entry_list'] ?? array() as $entry) {
             $row = array('id' => (string) ($entry['id'] ?? ''));
@@ -736,11 +740,112 @@ class CrmFundHelper
         return $rows;
     }
 
+    /**
+     * Fetches records by id via get_entries. Uses no query WHERE clause, so it
+     * works on SuiteCRM 8 where disable_v4_api_query_where blocks get_entry_list
+     * queries.
+     *
+     * @return array<int,array>
+     */
+    private function getEntries(Registry $params, string $module, array $ids, array $fields): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn($id): string => self::cleanId((string) $id),
+            $ids
+        ))));
+        if ($ids === array()) {
+            return array();
+        }
+
+        $res = $this->call($params, 'get_entries', array(
+            'session'                   => $this->login($params),
+            'module_name'               => $module,
+            'ids'                       => $ids,
+            'select_fields'             => $fields,
+            'link_name_to_fields_array' => array(),
+            'track_view'                => false,
+        ));
+
+        return $this->parseEntryRows($res);
+    }
+
+    private function entryList(Registry $params, string $module, string $query, array $fields, ?callable $rowFilter = null): array
+    {
+        try {
+            $res = $this->call($params, 'get_entry_list', array(
+                'session'                   => $this->login($params),
+                'module_name'               => $module,
+                'query'                     => $query,
+                'order_by'                  => '',
+                'offset'                    => 0,
+                'select_fields'             => $fields,
+                'link_name_to_fields_array' => array(),
+                'max_results'               => 200,
+                'deleted'                   => 0,
+                'favorites'                 => false,
+            ));
+        } catch (\Throwable $e) {
+            if ($rowFilter === null || !$this->isQueryBlockedError($e)) {
+                throw $e;
+            }
+            // SuiteCRM 8 blocks WHERE clauses in get_entry_list; fall back to
+            // fetching all rows and filtering in PHP.
+            return $this->entryListFiltered($params, $module, $fields, $rowFilter);
+        }
+
+        // The SQL query already filtered the rows; $rowFilter is only needed
+        // for the WHERE-blocked fallback below.
+        return $this->parseEntryRows($res);
+    }
+
+    /**
+     * get_entry_list without a WHERE clause, paged through all records and
+     * filtered in PHP. Used when SuiteCRM 8's disable_v4_api_query_where
+     * blocks queries.
+     *
+     * @return array<int,array>
+     */
+    /** True when SuiteCRM rejected the query WHERE clause (SuiteCRM 8). */
+    private function isQueryBlockedError(\Throwable $e): bool
+    {
+        return (bool) preg_match('/disable_v4_api_query_where|query parameter blocked|you do not have access/i', $e->getMessage());
+    }
+
+    private function entryListFiltered(Registry $params, string $module, array $fields, callable $rowFilter): array
+    {
+        $rows   = array();
+        $offset = 0;
+        $page   = 200;
+
+        do {
+            $res = $this->call($params, 'get_entry_list', array(
+                'session'                   => $this->login($params),
+                'module_name'               => $module,
+                'query'                     => '',
+                'order_by'                  => '',
+                'offset'                    => $offset,
+                'select_fields'             => $fields,
+                'link_name_to_fields_array' => array(),
+                'max_results'               => $page,
+                'deleted'                   => 0,
+                'favorites'                 => false,
+            ));
+            $batch = $this->parseEntryRows($res);
+            foreach ($batch as $row) {
+                if ($rowFilter($row)) {
+                    $rows[] = $row;
+                }
+            }
+            $offset += $page;
+            $exhausted = count($batch) < $page;
+        } while (!$exhausted && $offset < 10000);
+
+        return $rows;
+    }
+
     private function getEntry(Registry $params, string $module, string $id, array $fields): array
     {
-        $rows = $this->entryList($params, $module, strtolower($module) . ".id = '" . self::cleanId($id) . "'", $fields);
-
-        return $rows[0] ?? array();
+        return $this->getEntries($params, $module, array($id), $fields)[0] ?? array();
     }
 
     public function findContactId(Registry $params, string $email): ?string
@@ -781,7 +886,10 @@ class CrmFundHelper
     {
         $query = $activeOnly ? "fr_membership_levels.level_status = 'Active'" : '';
         $levels = array();
-        foreach ($this->entryList($params, 'fr_MembershipLevels', $query, array('id', 'name', 'level_code', 'dues_amount', 'duration_months', 'description', 'level_status')) as $row) {
+        $activeFilter = $activeOnly
+            ? static fn(array $row): bool => (string) ($row['level_status'] ?? '') === 'Active'
+            : null;
+        foreach ($this->entryList($params, 'fr_MembershipLevels', $query, array('id', 'name', 'level_code', 'dues_amount', 'duration_months', 'description', 'level_status'), $activeFilter) as $row) {
             $levels[$row['id']] = $row;
         }
         uasort($levels, static fn($a, $b) => (float) ($a['dues_amount'] ?? 0) <=> (float) ($b['dues_amount'] ?? 0));
@@ -791,11 +899,13 @@ class CrmFundHelper
 
     public function getMemberships(Registry $params, string $contactId): array
     {
+        $cid  = self::cleanId($contactId);
         $rows = $this->entryList(
             $params,
             'fr_Memberships',
-            "fr_memberships.contact_id = '" . self::cleanId($contactId) . "'",
-            array('id', 'name', 'level_id', 'start_date', 'expiration_date', 'membership_status')
+            "fr_memberships.contact_id = '" . $cid . "'",
+            array('id', 'name', 'level_id', 'contact_id', 'start_date', 'expiration_date', 'membership_status'),
+            static fn(array $row): bool => self::cleanId((string) ($row['contact_id'] ?? '')) === $cid
         );
         usort($rows, static fn($a, $b) => strcmp((string) ($b['expiration_date'] ?? ''), (string) ($a['expiration_date'] ?? '')));
 
@@ -809,11 +919,13 @@ class CrmFundHelper
      */
     public function getDonations(Registry $params, string $contactId): array
     {
+        $cid  = self::cleanId($contactId);
         $rows = $this->entryList(
             $params,
             'fr_Donations',
-            "fr_donations.contact_id = '" . self::cleanId($contactId) . "'",
-            array('id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id')
+            "fr_donations.contact_id = '" . $cid . "'",
+            array('id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id', 'contact_id'),
+            static fn(array $row): bool => self::cleanId((string) ($row['contact_id'] ?? '')) === $cid
         );
         usort($rows, static function ($a, $b) {
             return strcmp(
@@ -844,9 +956,8 @@ class CrmFundHelper
         if ($ids === array()) {
             return array();
         }
-        $quoted = implode(',', array_map(static fn(string $id): string => "'" . self::cleanId($id) . "'", $ids));
         $names  = array();
-        foreach ($this->entryList($params, 'fr_Funds', "fr_funds.id IN ($quoted)", array('id', 'name')) as $row) {
+        foreach ($this->getEntries($params, 'fr_Funds', $ids, array('id', 'name')) as $row) {
             $names[(string) ($row['id'] ?? '')] = (string) ($row['name'] ?? '');
         }
 

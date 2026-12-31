@@ -5,7 +5,7 @@
         <description>Donation form and membership signup integrated with SuiteCRM CRMFund, with optional Stripe and PayPal Express checkout.</description>
         <element>mod_crmfund_donate</element>
         <type>module</type>
-        <version>1.7.2</version>
+        <version>1.7.7</version>
         <client>0</client>
         <infourl title="CRMFund Donation">https://github.com/aspenolmsted/CRMFund</infourl>
         <downloads>
@@ -14,7 +14,7 @@
         <tags>
             <tag>stable</tag>
         </tags>
-        <sha256>fc7125bacf1aa9bab60e8310c4100ea786b40ba169fd924cbc33d9f677a48bd6</sha256>
+        <sha256>8abec8412bb3101cd235c5486a511b4ae576191df06f21d612bf1566fd33e810</sha256>
         <maintainer>Aspen Olmsted</maintainer>
         <maintainerurl>https://alliance.biz</maintainerurl>
         <targetplatform name="joomla" version="(4|5|6)\.[0-9]+"/>

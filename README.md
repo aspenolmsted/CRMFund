@@ -1,6 +1,6 @@
 # CRMFund — Fundraising, Donor Management & Online Giving for SuiteCRM & Joomla / WordPress
 
-**Version:** 1.1.5
+**Version:** SuiteCRM package 1.5.0 · Joomla module 1.7.7 · WordPress plugin 1.7.4
 **Author:** Aspen Olmsted ([alliance.biz](https://alliance.biz))  
 **Compatibility:** SuiteCRM 7.x / 8.x (SugarCRM 6.5 – 8.x CE/PRO/ENT) & Joomla 4.x / 5.x  
 
@@ -71,6 +71,10 @@ CRMFund/
 │   └── fr_Memberships/
 │       ├── fr_Memberships.php
 │       └── MembershipHook.php                  # Default expiry/name on save; bulk expiry for the scheduler
+│   └── fr_DonorPortal/                         # Webhook/entry-point scripts (auth=false)
+│       ├── frdonorportal.php                   # Signed receipt downloads for the donor portal
+│       ├── frwebhook.php                       # Stripe webhook → fr_Donations + recurring status sync
+│       └── frpaypalwebhook.php                 # PayPal webhook (verify-webhook-signature) → same
 ├── custom/                                     # SuiteCRM custom extensions & language files
 │   └── Extension/
 │       ├── application/
@@ -78,7 +82,7 @@ CRMFund/
 │       │       └── Language/
 │       │           └── en_us.fr_fundraising.php
 │       └── modules/
-│           ├── Contacts/                       # Vardefs, subpanels, language
+│           ├── Contacts/                       # Vardefs incl. fr_recurring.php, subpanels, language
 │           ├── Accounts/ Campaigns/ Opportunities/   # Custom field labels
 │           └── Schedulers/                     # Expire Memberships job
 ├── joomla/mod_crmfund_donate/                  # Joomla 4/5 Site Donation Module
@@ -147,15 +151,17 @@ When the payment gateway is **Stripe** or **PayPal Express**, donors can check "
 
 **Stripe setup:**
 
-1. Install the updated **CRM Payments** library/plugin (v1.2.0) — it adds the subscription API.
+1. Install the updated **CRM Payments** library/plugin (v1.2.0 or later) — it adds the subscription API.
 2. In SuiteCRM `config.php`, set `$sugar_config['crmfund_stripe_webhook_secret']` to the webhook signing secret from Stripe.
 3. In the Stripe dashboard, add a webhook endpoint: `<suitecrm_url>/index.php?entryPoint=frDonorWebhook` with events `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`.
 
 **PayPal setup:**
 
-1. Install CRM Payments v1.2.0 and enter the **PayPal REST Client ID** and **Secret** in the site settings/module parameters (PayPal Developer dashboard → app → Client ID/Secret). The existing NVP username/password/signature remain for one-time payments.
-2. In SuiteCRM `config.php`, set `$sugar_config['crmfund_paypal_client_id']`, `crmfund_paypal_secret`, `crmfund_paypal_webhook_id` (the webhook ID from the PayPal dashboard), and optionally `crmfund_paypal_sandbox = true`.
+1. Install CRM Payments v1.2.0+ and enter the **PayPal REST Client ID** and **Secret** in the site settings/module parameters (PayPal Developer dashboard → app → Client ID/Secret). The existing NVP username/password/signature remain for one-time payments.
+2. In SuiteCRM `config.php`, set `$sugar_config['crmfund_paypal_client_id']`, `crmfund_paypal_secret` (the app's **Secret**, not a copy of the Client ID), `crmfund_paypal_webhook_id` (the webhook ID from the PayPal dashboard), and `crmfund_paypal_sandbox` — `true` only if the credentials are from a **Sandbox** app; Live credentials must leave it `false`/unset. The webhook must be registered in the same environment (Live vs Sandbox) as those credentials.
 3. In the PayPal Developer dashboard, add a webhook: `<suitecrm_url>/index.php?entryPoint=frPayPalWebhook` with events `BILLING.SUBSCRIPTION.ACTIVATED`, `BILLING.SUBSCRIPTION.CANCELLED`, `BILLING.SUBSCRIPTION.SUSPENDED`, `BILLING.SUBSCRIPTION.EXPIRED`, `PAYMENT.SALE.COMPLETED`, `PAYMENT.SALE.DENIED`.
+
+PayPal retries failed deliveries for ~3 days (shown as `FAIL_SOFT`/pending in the dashboard). Verification failures are logged to `suitecrm.log` as `frPayPalWebhook:` lines naming the cause (bad credentials, wrong `webhook_id`, sandbox mismatch, or a rejected signature); successes log `frPayPalWebhook: verified <event>`.
 
 **Shared:** run **Quick Repair and Rebuild** so the `frDonorWebhook`/`frPayPalWebhook` entry points and the new `fr_donations`/`contacts` recurring fields register.
 
@@ -163,7 +169,9 @@ Each billing event creates a normal `fr_Donations` record (Completed; Failed on 
 
 In **My Giving**, donors see their recurring gift status and can **pause**, **resume**, and **cancel**. Stripe donors also get a **billing portal** link for card updates; PayPal has no equivalent — card changes require cancelling and resubscribing (the portal explains this). PayPal cancellation is immediate rather than at period end.
 
-**Limitations:** one active recurring gift per donor contact, and gifts are recorded only when the webhook is configured — without it, subscriptions bill but no CRM records appear. PayPal plans are created per amount/frequency and cached on the site.
+**Limitations:** one active recurring gift per donor contact, and gifts are recorded only when the webhook is configured — without it, subscriptions bill but no CRM records appear. PayPal plans are created per amount/frequency and cached on the site. The WordPress plugin verifies the PayPal return against the contact's stored subscription ID rather than a server-side pending record, so a failed SuiteCRM write at signup can surface as a verification error on return.
+
+**Verifying before the first renewal:** after a donor completes signup, confirm the contact's *Recurring Status* is **Active** (not Pending) and the subscription shows `active` in the Stripe dashboard — an incomplete subscription will not bill. You can also use Stripe's "Send test webhook" (`invoice.paid`) to confirm a donation record is created before the first real charge.
 
 ## WordPress Plugin
 

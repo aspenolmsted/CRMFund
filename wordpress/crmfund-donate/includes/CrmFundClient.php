@@ -11,7 +11,7 @@ class CrmFundClient
     private const DONATION_MODULE = 'fr_Donations';
     private const SESSION_CACHE_TTL = 3600;
     private const PUBLIC_CACHE_TTL = 120;
-    private const READ_METHODS = ['get_entry_list', 'get_entry', 'search_by_module'];
+    private const READ_METHODS = ['get_entry_list', 'get_entry', 'get_entries', 'search_by_module'];
 
     private ?string $sessionId = null;
     private bool $sessionFromCache = false;
@@ -61,8 +61,12 @@ class CrmFundClient
 
         $code = (int) wp_remote_retrieve_response_code($response);
         if ($code !== 200) {
+            $snippet = trim((string) preg_replace('/\s+/', ' ', (string) wp_remote_retrieve_body($response)));
+            if (strlen($snippet) > 300) {
+                $snippet = substr($snippet, 0, 300) . '…';
+            }
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
-            throw new \RuntimeException('SuiteCRM API HTTP error ' . $code . ' at ' . $endpoint);
+            throw new \RuntimeException('SuiteCRM API HTTP error ' . $code . ' at ' . $endpoint . ($snippet !== '' ? ' — ' . $snippet : ''));
         }
 
         $decoded = json_decode((string) wp_remote_retrieve_body($response), true);
@@ -604,21 +608,9 @@ class CrmFundClient
 
     // ---- Memberships -------------------------------------------------------
 
-    private function entryList(Params $params, string $module, string $query, array $fields): array
+    /** @return array<int,array> */
+    private function parseEntryRows(array $res): array
     {
-        $res = $this->call($params, 'get_entry_list', [
-            'session'                   => $this->login($params),
-            'module_name'               => $module,
-            'query'                     => $query,
-            'order_by'                  => '',
-            'offset'                    => 0,
-            'select_fields'             => $fields,
-            'link_name_to_fields_array' => [],
-            'max_results'               => 200,
-            'deleted'                   => 0,
-            'favorites'                 => false,
-        ]);
-
         $rows = [];
         foreach ($res['entry_list'] ?? [] as $entry) {
             $row = ['id' => (string) ($entry['id'] ?? '')];
@@ -631,9 +623,112 @@ class CrmFundClient
         return $rows;
     }
 
+    /**
+     * Fetches records by id via get_entries. Uses no query WHERE clause, so it
+     * works on SuiteCRM 8 where disable_v4_api_query_where blocks get_entry_list
+     * queries.
+     *
+     * @return array<int,array>
+     */
+    private function getEntries(Params $params, string $module, array $ids, array $fields): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn($id): string => self::cleanId((string) $id),
+            $ids
+        ))));
+        if ($ids === []) {
+            return [];
+        }
+
+        $res = $this->call($params, 'get_entries', [
+            'session'                   => $this->login($params),
+            'module_name'               => $module,
+            'ids'                       => $ids,
+            'select_fields'             => $fields,
+            'link_name_to_fields_array' => [],
+            'track_view'                => false,
+        ]);
+
+        return $this->parseEntryRows($res);
+    }
+
+    private function entryList(Params $params, string $module, string $query, array $fields, ?callable $rowFilter = null): array
+    {
+        try {
+            $res = $this->call($params, 'get_entry_list', [
+                'session'                   => $this->login($params),
+                'module_name'               => $module,
+                'query'                     => $query,
+                'order_by'                  => '',
+                'offset'                    => 0,
+                'select_fields'             => $fields,
+                'link_name_to_fields_array' => [],
+                'max_results'               => 200,
+                'deleted'                   => 0,
+                'favorites'                 => false,
+            ]);
+        } catch (\Throwable $e) {
+            if ($rowFilter === null || !$this->isQueryBlockedError($e)) {
+                throw $e;
+            }
+            // SuiteCRM 8 blocks WHERE clauses in get_entry_list; fall back to
+            // fetching all rows and filtering in PHP.
+            return $this->entryListFiltered($params, $module, $fields, $rowFilter);
+        }
+
+        // The SQL query already filtered the rows; $rowFilter is only needed
+        // for the WHERE-blocked fallback below.
+        return $this->parseEntryRows($res);
+    }
+
+    /**
+     * get_entry_list without a WHERE clause, paged through all records and
+     * filtered in PHP. Used when SuiteCRM 8's disable_v4_api_query_where
+     * blocks queries.
+     *
+     * @return array<int,array>
+     */
+    /** True when SuiteCRM rejected the query WHERE clause (SuiteCRM 8). */
+    private function isQueryBlockedError(\Throwable $e): bool
+    {
+        return (bool) preg_match('/disable_v4_api_query_where|query parameter blocked|you do not have access/i', $e->getMessage());
+    }
+
+    private function entryListFiltered(Params $params, string $module, array $fields, callable $rowFilter): array
+    {
+        $rows   = [];
+        $offset = 0;
+        $page   = 200;
+
+        do {
+            $res = $this->call($params, 'get_entry_list', [
+                'session'                   => $this->login($params),
+                'module_name'               => $module,
+                'query'                     => '',
+                'order_by'                  => '',
+                'offset'                    => $offset,
+                'select_fields'             => $fields,
+                'link_name_to_fields_array' => [],
+                'max_results'               => $page,
+                'deleted'                   => 0,
+                'favorites'                 => false,
+            ]);
+            $batch = $this->parseEntryRows($res);
+            foreach ($batch as $row) {
+                if ($rowFilter($row)) {
+                    $rows[] = $row;
+                }
+            }
+            $offset += $page;
+            $exhausted = count($batch) < $page;
+        } while (!$exhausted && $offset < 10000);
+
+        return $rows;
+    }
+
     private function getEntry(Params $params, string $module, string $id, array $fields): array
     {
-        return $this->entryList($params, $module, strtolower($module) . ".id = '" . self::cleanId($id) . "'", $fields)[0] ?? [];
+        return $this->getEntries($params, $module, [$id], $fields)[0] ?? [];
     }
 
     public function findContactId(Params $params, string $email): ?string
@@ -675,7 +770,10 @@ class CrmFundClient
     {
         $levels = [];
         $query  = $activeOnly ? "fr_membership_levels.level_status = 'Active'" : '';
-        foreach ($this->entryList($params, 'fr_MembershipLevels', $query, ['id', 'name', 'level_code', 'dues_amount', 'duration_months', 'description', 'level_status']) as $row) {
+        $activeFilter = $activeOnly
+            ? static fn(array $row): bool => (string) ($row['level_status'] ?? '') === 'Active'
+            : null;
+        foreach ($this->entryList($params, 'fr_MembershipLevels', $query, ['id', 'name', 'level_code', 'dues_amount', 'duration_months', 'description', 'level_status'], $activeFilter) as $row) {
             $levels[$row['id']] = $row;
         }
         uasort($levels, static fn($a, $b) => (float) ($a['dues_amount'] ?? 0) <=> (float) ($b['dues_amount'] ?? 0));
@@ -685,11 +783,13 @@ class CrmFundClient
 
     public function getMemberships(Params $params, string $contactId): array
     {
+        $cid  = self::cleanId($contactId);
         $rows = $this->entryList(
             $params,
             'fr_Memberships',
-            "fr_memberships.contact_id = '" . self::cleanId($contactId) . "'",
-            ['id', 'name', 'level_id', 'start_date', 'expiration_date', 'membership_status']
+            "fr_memberships.contact_id = '" . $cid . "'",
+            ['id', 'name', 'level_id', 'contact_id', 'start_date', 'expiration_date', 'membership_status'],
+            static fn(array $row): bool => self::cleanId((string) ($row['contact_id'] ?? '')) === $cid
         );
         usort($rows, static fn($a, $b) => strcmp((string) ($b['expiration_date'] ?? ''), (string) ($a['expiration_date'] ?? '')));
 
@@ -703,11 +803,13 @@ class CrmFundClient
      */
     public function getDonations(Params $params, string $contactId): array
     {
+        $cid  = self::cleanId($contactId);
         $rows = $this->entryList(
             $params,
             'fr_Donations',
-            "fr_donations.contact_id = '" . self::cleanId($contactId) . "'",
-            ['id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id']
+            "fr_donations.contact_id = '" . $cid . "'",
+            ['id', 'name', 'amount', 'tax_deductible_amount', 'currency_id', 'date_received', 'date_entered', 'status', 'payment_method', 'gift_type', 'fund_id', 'contact_id'],
+            static fn(array $row): bool => self::cleanId((string) ($row['contact_id'] ?? '')) === $cid
         );
         usort($rows, static function ($a, $b) {
             return strcmp((string) ($b['date_received'] ?: ($b['date_entered'] ?? '')), (string) ($a['date_received'] ?: ($a['date_entered'] ?? '')));
@@ -735,9 +837,8 @@ class CrmFundClient
         if ($ids === []) {
             return [];
         }
-        $quoted = implode(',', array_map(static fn(string $id): string => "'" . self::cleanId($id) . "'", $ids));
         $names  = [];
-        foreach ($this->entryList($params, 'fr_Funds', "fr_funds.id IN ($quoted)", ['id', 'name']) as $row) {
+        foreach ($this->getEntries($params, 'fr_Funds', $ids, ['id', 'name']) as $row) {
             $names[(string) ($row['id'] ?? '')] = (string) ($row['name'] ?? '');
         }
 

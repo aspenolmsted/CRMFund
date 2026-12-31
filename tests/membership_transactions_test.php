@@ -46,6 +46,23 @@ namespace TestSupport {
                     return ['id' => $row['id'], 'name_value_list' => $values];
                 }, $rows)];
             }
+            if ($method === 'get_entries') {
+                $rows = [];
+                if ($data['module_name'] === 'fr_Memberships') {
+                    foreach ((array) ($data['ids'] ?? []) as $want) {
+                        if (isset(self::$memberships[$want])) {
+                            $rows[] = self::$memberships[$want];
+                        }
+                    }
+                }
+                return ['entry_list' => array_map(static function ($row) {
+                    $values = [];
+                    foreach ($row as $name => $value) {
+                        $values[$name] = ['name' => $name, 'value' => $value];
+                    }
+                    return ['id' => $row['id'], 'name_value_list' => $values];
+                }, $rows)];
+            }
             throw new \RuntimeException('Unexpected method: ' . $method);
         }
     }

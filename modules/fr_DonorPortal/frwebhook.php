@@ -90,9 +90,13 @@ function frWebhookCurrencyId($code)
         return '';
     }
     $quoted = $db->quote($code);
-    $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(currency_code) = '$quoted' LIMIT 1");
+    $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(iso4217) = '$quoted' AND deleted = 0 LIMIT 1");
     if (!$id) {
-        $id = $db->getOne("SELECT id FROM currencies WHERE is_default = 1 LIMIT 1");
+        global $sugar_config;
+        $default = strtoupper(trim((string) ($sugar_config['default_currency_iso4217'] ?? '')));
+        if ($default !== '') {
+            $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(iso4217) = '" . $db->quote($default) . "' AND deleted = 0 LIMIT 1");
+        }
     }
 
     return (string) $id;

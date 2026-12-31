@@ -61,7 +61,16 @@ function frppHttp($method, $url, $headers = [], $body = null)
     if ($body !== null) {
         curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body));
         if (!is_string($body)) {
-            $hdrs[] = 'Content-Type: application/json';
+            $hasJsonType = false;
+            foreach ($hdrs as $h) {
+                if (stripos($h, 'Content-Type:') === 0) {
+                    $hasJsonType = true;
+                    break;
+                }
+            }
+            if (!$hasJsonType) {
+                $hdrs[] = 'Content-Type: application/json';
+            }
             curl_setopt($ch, CURLOPT_HTTPHEADER, $hdrs);
         }
     }
@@ -94,21 +103,32 @@ function frppAccessToken()
 /** Verifies the webhook transmission via PayPal's verify-webhook-signature API. */
 function frppVerify(array $event)
 {
+    global $log;
+
     $webhookId = trim((string) frppConfig('crmfund_paypal_webhook_id'));
-    if ($webhookId === '' || $event === []) {
+    if ($webhookId === '') {
+        if (isset($log)) {
+            $log->fatal('frPayPalWebhook: crmfund_paypal_webhook_id is not configured.');
+        }
+        return false;
+    }
+    if ($event === []) {
         return false;
     }
 
     $token = frppAccessToken();
     if ($token === '') {
+        if (isset($log)) {
+            $log->fatal('frPayPalWebhook: could not obtain a PayPal access token for signature verification.');
+        }
         return false;
     }
 
-    [, $data] = frppHttp('POST', frppApiBase() . '/v1/notifications/verify-webhook-signature', [
+    [$code, $data] = frppHttp('POST', frppApiBase() . '/v1/notifications/verify-webhook-signature', [
         'Authorization' => 'Bearer ' . $token,
         'Content-Type'  => 'application/json',
     ], [
-        'auth_algo'         => $_SERVER['HTTP_PAYPAL_TRANSMISSION_ALGO'] ?? '',
+        'auth_algo'         => $_SERVER['HTTP_PAYPAL_AUTH_ALGO'] ?? '',
         'cert_url'          => $_SERVER['HTTP_PAYPAL_CERT_URL'] ?? '',
         'transmission_id'   => $_SERVER['HTTP_PAYPAL_TRANSMISSION_ID'] ?? '',
         'transmission_time' => $_SERVER['HTTP_PAYPAL_TRANSMISSION_TIME'] ?? '',
@@ -117,7 +137,33 @@ function frppVerify(array $event)
         'webhook_event'     => $event,
     ]);
 
-    return ($data['verification_status'] ?? '') === 'SUCCESS';
+    $status = (string) ($data['verification_status'] ?? '');
+    if ($status !== 'SUCCESS' && isset($log)) {
+        $detail = isset($data['name'], $data['message'])
+            ? ' ' . $data['name'] . ': ' . $data['message']
+            : ' ' . substr((string) json_encode($data), 0, 300);
+        $headersOk = !empty($_SERVER['HTTP_PAYPAL_TRANSMISSION_SIG'])
+            && !empty($_SERVER['HTTP_PAYPAL_TRANSMISSION_ID'])
+            && !empty($_SERVER['HTTP_PAYPAL_CERT_URL'])
+            && !empty($_SERVER['HTTP_PAYPAL_TRANSMISSION_TIME'])
+            && !empty($_SERVER['HTTP_PAYPAL_AUTH_ALGO']);
+        $received = array();
+        foreach ($_SERVER as $k => $v) {
+            if (stripos($k, 'PAYPAL') !== false || stripos($k, 'HTTP_') === 0) {
+                $received[] = $k;
+            }
+        }
+        sort($received);
+        $log->fatal('frPayPalWebhook: signature verification returned '
+            . ($status !== '' ? $status : 'no status')
+            . ' (HTTP ' . $code . ')' . $detail
+            . ' for ' . (string) ($event['event_type'] ?? 'unknown')
+            . '; transmission headers ' . ($headersOk ? 'present' : 'MISSING')
+            . '; server vars: ' . implode(',', $received)
+            . '; check crmfund_paypal_client_id/secret/webhook_id and the sandbox flag.');
+    }
+
+    return $status === 'SUCCESS';
 }
 
 function frppFindContactBySubscription($subscriptionId)
@@ -145,9 +191,13 @@ function frppCurrencyId($code)
         return '';
     }
     $quoted = $db->quote($code);
-    $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(currency_code) = '$quoted' LIMIT 1");
+    $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(iso4217) = '$quoted' AND deleted = 0 LIMIT 1");
     if (!$id) {
-        $id = $db->getOne("SELECT id FROM currencies WHERE is_default = 1 LIMIT 1");
+        global $sugar_config;
+        $default = strtoupper(trim((string) ($sugar_config['default_currency_iso4217'] ?? '')));
+        if ($default !== '') {
+            $id = $db->getOne("SELECT id FROM currencies WHERE UPPER(iso4217) = '" . $db->quote($default) . "' AND deleted = 0 LIMIT 1");
+        }
     }
 
     return (string) $id;
@@ -244,6 +294,10 @@ $type     = (string) $event['event_type'];
 $resource = $event['resource'] ?? [];
 if (!is_array($resource)) {
     frppRespond(200, ['received' => true]);
+}
+
+if (isset($log)) {
+    $log->info('frPayPalWebhook: verified ' . $type);
 }
 
 switch ($type) {
