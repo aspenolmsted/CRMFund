@@ -169,7 +169,7 @@ Each billing event creates a normal `fr_Donations` record (Completed; Failed on 
 
 In **My Giving**, donors see their recurring gift status and can **pause**, **resume**, and **cancel**. Stripe donors also get a **billing portal** link for card updates; PayPal has no equivalent — card changes require cancelling and resubscribing (the portal explains this). PayPal cancellation is immediate rather than at period end.
 
-**Limitations:** one active recurring gift per donor contact, and gifts are recorded only when the webhook is configured — without it, subscriptions bill but no CRM records appear. PayPal plans are created per amount/frequency and cached on the site. The WordPress plugin verifies the PayPal return against the contact's stored subscription ID rather than a server-side pending record, so a failed SuiteCRM write at signup can surface as a verification error on return.
+**Limitations:** one active recurring gift per donor contact, and gifts are recorded only when the webhook is configured — without it, subscriptions bill but no CRM records appear. PayPal plans are created per amount/frequency and cached on the site.
 
 **Verifying before the first renewal:** after a donor completes signup, confirm the contact's *Recurring Status* is **Active** (not Pending) and the subscription shows `active` in the Stripe dashboard — an incomplete subscription will not bill. You can also use Stripe's "Send test webhook" (`invoice.paid`) to confirm a donation record is created before the first real charge.
 

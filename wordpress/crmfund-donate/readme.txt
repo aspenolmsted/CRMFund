@@ -3,7 +3,7 @@ Contributors: aspenolmsted
 Tags: donations, fundraising, suitecrm, stripe, paypal
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.7.4
+Stable tag: 1.7.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 

@@ -477,6 +477,21 @@ class CrmFundClient
         $first = trim((string) ($payload['first_name'] ?? ''));
         $last  = trim((string) ($payload['last_name'] ?? ''));
 
+        // Stash the pending signup (keyed by the signed return URL's pending
+        // key) so the return handler can verify the subscription without
+        // depending on the contact field read-back.
+        $pendingKey = preg_replace('/[^A-Za-z0-9]/', '', (string) ($payload['pending_key'] ?? ''));
+        if ($pendingKey !== '') {
+            set_transient('crmfund_ppsub_' . $pendingKey, [
+                'contact_id'      => $contactId,
+                'subscription_id' => $pay->subscriptionId,
+                'amount'          => $amount,
+                'donor'           => trim($first . ' ' . $last),
+                'frequency'       => $freq,
+                'fund_name'       => $this->fundName($params),
+            ], HOUR_IN_SECONDS);
+        }
+
         return [
             'id'             => $pay->subscriptionId,
             'contact_id'     => $contactId,
@@ -495,18 +510,32 @@ class CrmFundClient
      * approval page. Verifies the subscription id stored on the contact and
      * that PayPal reports it ACTIVE, then marks the recurring gift Active.
      */
-    public function completePayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId, array $meta): array
+    public function completePayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId, array $meta, array $pending = []): array
     {
-        $contactId = $this->findContactId($params, $email);
-        if ($contactId === null) {
-            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
-            throw new \RuntimeException(__('We could not find a donor record matching your account email.', 'crmfund-donate'));
+        $contactId = (string) ($pending['contact_id'] ?? '');
+        if ($contactId === '') {
+            $found = $this->findContactId($params, $email);
+            if ($found === null) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The handler escapes exception messages when displaying them.
+                throw new \RuntimeException(__('We could not find a donor record matching your account email.', 'crmfund-donate'));
+            }
+            $contactId = $found;
         }
 
-        $recurring = $this->getRecurring($params, $contactId);
-        $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
-        if ($stored === '' || $stored !== $subscriptionId) {
-            throw new \RuntimeException(__('This recurring gift could not be verified. Please contact us if you were charged.', 'crmfund-donate'));
+        // The pending signup holds the subscription id we created; the
+        // returning subscription_id must match it. Pending records without it
+        // (older signups) fall back to the id stored on the contact.
+        $expected = (string) ($pending['subscription_id'] ?? '');
+        if ($expected !== '') {
+            if ($expected !== $subscriptionId) {
+                throw new \RuntimeException(__('This recurring gift could not be verified. Please contact us if you were charged.', 'crmfund-donate'));
+            }
+        } else {
+            $recurring = $this->getRecurring($params, $contactId);
+            $stored    = (string) ($recurring['gateway_subscription_id'] ?? '');
+            if ($stored === '' || $stored !== $subscriptionId) {
+                throw new \RuntimeException(__('This recurring gift could not be verified. Please contact us if you were charged.', 'crmfund-donate'));
+            }
         }
 
         $sub    = (new PaymentGatewayService())->getPayPalSubscription($params, $subscriptionId);
@@ -520,32 +549,45 @@ class CrmFundClient
         }
 
         $this->updateRecurring($params, $contactId, [
-            'recurring_status'   => 'Active',
-            'recurring_end_date' => '',
+            'recurring_status'        => 'Active',
+            'recurring_gateway'       => 'paypal',
+            'gateway_subscription_id' => $subscriptionId,
+            'recurring_end_date'      => '',
         ]);
 
         return [
             'id'         => $subscriptionId,
-            'fund_name'  => $this->fundName($params),
-            'amount'     => (float) ($meta['amount'] ?? 0),
-            'donor'      => (string) ($meta['donor'] ?? ''),
-            'frequency'  => (string) ($meta['frequency'] ?? 'Recurring'),
+            'fund_name'  => (string) ($pending['fund_name'] ?? $this->fundName($params)),
+            'amount'     => (float) ($pending['amount'] ?? $meta['amount'] ?? 0),
+            'donor'      => (string) ($pending['donor'] ?? $meta['donor'] ?? ''),
+            'frequency'  => (string) ($pending['frequency'] ?? $meta['frequency'] ?? 'Recurring'),
             'tx_ref'     => $subscriptionId,
             'recurring'  => true,
         ];
     }
 
     /** Marks an unapproved PayPal subscription as canceled after the donor abandons approval. */
-    public function cancelPayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId): void
+    public function cancelPayPalSubscriptionReturn(Params $params, string $email, string $subscriptionId, array $pending = []): void
     {
-        $contactId = $this->findContactId($params, $email);
-        if ($contactId === null) {
-            return;
+        $contactId = (string) ($pending['contact_id'] ?? '');
+        if ($contactId === '') {
+            $found = $this->findContactId($params, $email);
+            if ($found === null) {
+                return;
+            }
+            $contactId = $found;
         }
 
-        $recurring = $this->getRecurring($params, $contactId);
-        if ((string) ($recurring['gateway_subscription_id'] ?? '') !== $subscriptionId) {
-            return;
+        $expected = (string) ($pending['subscription_id'] ?? '');
+        if ($expected !== '') {
+            if ($expected !== $subscriptionId) {
+                return;
+            }
+        } else {
+            $recurring = $this->getRecurring($params, $contactId);
+            if ((string) ($recurring['gateway_subscription_id'] ?? '') !== $subscriptionId) {
+                return;
+            }
         }
 
         $this->updateRecurring($params, $contactId, [

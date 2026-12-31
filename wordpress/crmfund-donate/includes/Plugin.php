@@ -327,10 +327,14 @@ class Plugin
         };
 
         // PayPal subscription approval return/cancel URLs (correlated by donor
-        // email + the subscription_id PayPal appends to the return URL).
+        // email + the subscription_id PayPal appends to the return URL). The
+        // pending key lets the client stash the created subscription server-
+        // side so the return handler can verify it without trusting SuiteCRM
+        // field reads alone.
         $freqKeyPost = strtolower($post('recurring_frequency'));
         $freqLabel   = in_array($freqKeyPost, ['monthly', 'quarterly', 'yearly'], true)
             ? ucfirst($freqKeyPost) . ' Recurring' : 'Recurring';
+        $pendingKey  = wp_generate_password(20, false, false);
         $subPacked   = self::pack([
             'e'  => $post('email'),
             'b'  => $back,
@@ -338,7 +342,9 @@ class Plugin
             'n'  => trim($post('first_name') . ' ' . $post('last_name')),
             'a'  => $amount,
             'fq' => $freqLabel,
+            'pk' => $pendingKey,
         ]);
+        $payload['pending_key'] = $pendingKey;
         $payload['paypal_return_url'] = add_query_arg(
             ['action' => 'crmfund_cb', 'cb' => 'sub_return', 'p' => rawurlencode($subPacked['p']), 'sig' => $subPacked['sig']],
             admin_url('admin-post.php')
@@ -448,13 +454,24 @@ class Plugin
         }
         $subId = preg_replace('/[^A-Za-z0-9\-]/', '', sanitize_text_field($rawSub));
 
+        // Pending signup stashed when the subscription was created (falls back
+        // to the contact record for signups started before this mechanism).
+        $pk      = preg_replace('/[^A-Za-z0-9]/', '', (string) ($data['pk'] ?? ''));
+        $pending = $pk !== '' ? get_transient('crmfund_ppsub_' . $pk) : false;
+        if (!is_array($pending)) {
+            $pending = [];
+        }
+        if ($pk !== '') {
+            delete_transient('crmfund_ppsub_' . $pk);
+        }
+
         $params = self::paramsFor([]);
         $client = new CrmFundClient();
 
         try {
             if ($kind === 'sub_cancel' || $subId === '') {
                 if ($email !== '' && $subId !== '') {
-                    $client->cancelPayPalSubscriptionReturn($params, $email, $subId);
+                    $client->cancelPayPalSubscriptionReturn($params, $email, $subId, $pending);
                 }
                 self::finish($back, $inst, ['error' => __('Recurring gift signup was cancelled.', 'crmfund-donate')]);
             }
@@ -463,7 +480,7 @@ class Plugin
                 'donor'     => (string) ($data['n'] ?? ''),
                 'amount'    => (float) ($data['a'] ?? 0),
                 'frequency' => (string) ($data['fq'] ?? 'Recurring'),
-            ]);
+            ], $pending);
 
             self::finish($back, $inst, ['confirmation' => $result]);
         } catch (\Throwable $e) {
